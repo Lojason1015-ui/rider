@@ -64,6 +64,15 @@ int main(void){ @autoreleasepool { // 地址全是假的
     CHECK(RDVerdict([NSDictionary dictionary])==nil);
     CHECK([RDAfter(40,5) hasPrefix:@"低於底線，少 7.1 元"]);
     CHECK([RDSearchURL(@"台中 1號") isEqualToString:@"https://www.google.com/maps/search/?api=1&query=%E5%8F%B0%E4%B8%AD%201%E8%99%9F"]);
+#ifdef __APPLE__
+    { // PandaJudge 3.0.48 實際產出的網址：蘋果的 NSURL 要收得下，App 要讀得回來（GNUstep 不支援，只在 macOS 驗）
+        NSURL *link=[NSURL URLWithString:@"rider://q?amt=102.09&km=7.1&min=25&from=%E6%B8%AC%E8%A9%A6%E8%A1%97%201%E8%99%9F%26&to=%E7%AF%84%E4%BE%8B%E8%A1%975%E8%99%9F"];
+        CHECK(link!=nil);
+        NSDictionary *q=RDParams(link.absoluteString);
+        CHECK([s(q,@"income") isEqualToString:@"102.09"] && [s(q,@"km") isEqualToString:@"7.1"] && [s(q,@"minutes") isEqualToString:@"25"]);
+        CHECK([s(q,@"from") isEqualToString:@"測試街 1號&"] && [[[q objectForKey:@"to"] lastObject] isEqualToString:@"範例街5號"]);
+    }
+#endif
     printf("%d checks, %d failed\n", n, bad);
     return bad ? 1 : 0;
 }}
