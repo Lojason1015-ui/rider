@@ -152,8 +152,7 @@ static void openWeb(NSString *u){
     _shopAddr=[self field:@"選填：填了才能算真實路線" decimal:NO];
     _bonus=[self field:@"元" decimal:YES];
     _uberBox=stack(NO);
-    for(UIView *v in @[_umode,_shopLabel,[self titled:@"店家地址（同店名會記住）" view:_shopAddr],
-                       [self titled:@"其中基本報酬加成" view:_bonus]]) [_uberBox addArrangedSubview:v];
+    for(UIView *v in @[_shopLabel,[self titled:@"店家地址（同店名會記住）" view:_shopAddr]]) [_uberBox addArrangedSubview:v];
     _uberBox.hidden=YES;
     [_form addArrangedSubview:_uberBox];
     UIView *addrBox=[self titled:@"地址（第一行取餐，下面送餐）" view:_addr];
@@ -195,7 +194,6 @@ static void openWeb(NSString *u){
     [uth addArrangedSubview:[self titled:@"Uber：熊貓可跑" view:_upanda]];
     [uth addArrangedSubview:[self titled:@"Uber：只跑Uber" view:_uuber]];
     [uth addArrangedSubview:[self titled:@"空窗分鐘" view:_ugap]];
-    [_settings addArrangedSubview:uth];
     [_settings addArrangedSubview:button(@"清掉記住的店家",NO,^{ [w forgetShops]; })];
     [_settings addArrangedSubview:label(@"算路線時只把座標送到 Valhalla／OSRM，不送地址文字。截圖在手機本機辨識。\n門牌點位：臺中市政府 115 年 11 月 GIS 門牌。點位不一定是大門。\n路線：Valhalla 機車模式（備援：OSRM 汽車路線），地圖資料 © OpenStreetMap 貢獻者。",12,NO,UIColor.secondaryLabelColor)];
     [_root addArrangedSubview:_settings];
@@ -602,18 +600,15 @@ static NSArray *rows(NSArray *obs){ // 同一橫列併成一行
     NSArray *pts=_last[@"pts"];
     double big=_big.text.doubleValue>0 ? _big.text.doubleValue : 280, mid=_mid.text.doubleValue>0 ? _mid.text.doubleValue : 250;
     NSNumber *road=_route[@"road"], *toShop=_route[@"toShop"];
+    if(uber && !_shopAddr.text.length){ road=nil; toShop=nil; } // 沒店家地址：路線不完整
     NSMutableDictionary *in=[NSMutableDictionary dictionaryWithDictionary:@{@"stacked":@(_stk.on), @"count":@(count), @"pts":@(pts!=nil),
         @"income":@(MAX(0,inc)), @"km":@(MAX(0,km)), @"minutes":@(MAX(0,mi)), @"car":@([_route[@"car"] boolValue]), @"hw":@([_route[@"hw"] boolValue]),
         @"busy":@(_busy), @"autoRoute":@(_auto.on), @"big":@(big), @"mid":@(MIN(mid,big))}];
     if(road) in[@"road"]=road;
     if(toShop) in[@"toShop"]=toShop;
-    NSDictionary *v=uber ? RDUberVerdict(@{@"amt":@(MAX(0,inc)), @"bonus":@(_bonus.text.length ? _bonus.text.doubleValue : -1),
-        @"min":@(mi), @"km":@(km), @"addon":@(_stk.on), @"dbl":@(_dbl), @"epoch":@(NSDate.date.timeIntervalSince1970),
-        @"mode":@(_umode.selectedSegmentIndex), @"panda":@([self.ud stringForKey:@"upanda"].doubleValue),
-        @"uber":@([self.ud stringForKey:@"uuber"].doubleValue), @"gap":@([self.ud stringForKey:@"ugap"].doubleValue),
-        @"routeKm":@([road doubleValue]+[toShop doubleValue]), @"routeMin":@(road ? [_route[@"min"] doubleValue] : 0),
-        @"toShop":@(toShop!=nil), @"car":@([_route[@"car"] boolValue]), @"hw":@([_route[@"hw"] boolValue]), @"busy":@(_busy),
-        @"pickup":@(_shopAddr.text.length>0 && pts!=nil), @"autoRoute":@(_auto.on)}) : RDVerdict(in);
+    in[@"uber"]=@(uber); in[@"now"]=@(NSDate.date.timeIntervalSince1970);
+    if(!road){ [in removeObjectForKey:@"road"]; [in removeObjectForKey:@"toShop"]; }
+    NSDictionary *v=RDVerdict(in); // Uber 跟熊貓同一套，只差底線
     if(v){
         NSString *tag=v[@"tag"];
         UIColor *c=([tag isEqualToString:@"肥單"] || [tag isEqualToString:@"接"]) ? UIColor.systemGreenColor :

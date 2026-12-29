@@ -328,25 +328,42 @@ NSDictionary *RDVerdict(NSDictionary *in){
     }
     if(!flag(in,@"pts") && !(inc>0)) return nil;
     NSNumber *road=[in objectForKey:@"road"], *toShop=[in objectForKey:@"toShop"];
-    if(road && !flag(in,@"hw")){
-        double total=[road doubleValue]+[toShop doubleValue];
-        NSDictionary *g=RDGrade(inc,total,[[in objectForKey:@"big"] doubleValue],[[in objectForKey:@"mid"] doubleValue]);
+    BOOL uber=flag(in,@"uber");
+    double now=[[in objectForKey:@"now"] doubleValue];
+    BOOL y2027=now>=1798732800;
+    double floorPay=uber ? (y2027 ? 48 : 45) : RDBase;
+    BOOL real=road && !flag(in,@"hw");
+    if(real || (uber && km>0)){ // Uber 沒店家地址時用卡片公里，算法跟熊貓一樣
+        double total=real ? [road doubleValue]+[toShop doubleValue] : km;
+        double big=[[in objectForKey:@"big"] doubleValue];
+        NSDictionary *g=RDGrade(inc,total,big,[[in objectForKey:@"mid"] doubleValue]);
+        double est=[[g objectForKey:@"min"] doubleValue], need=big*est/60.0-inc;
         tag=inc>0 ? [g objectForKey:@"level"] : @"填收入就判";
-        line(out,[NSString stringWithFormat:@"真實 %@ 公里・預估 %.0f 分鐘",RDFixed1(total),floor([[g objectForKey:@"min"] doubleValue]+0.5)],NO);
-        if(inc>0) line(out,[NSString stringWithFormat:@"%@ 元・預估時薪 %.0f 元",RDNumberText(inc),floor([[g objectForKey:@"rate"] doubleValue])],NO);
-        if(!toShop) line(out,@"沒算你到店家那段，實際時薪會更低。",YES);
-        if(flag(in,@"car")) line(out,@"這是用汽車路線估的。",YES);
+        line(out,[NSString stringWithFormat:@"%@%@ 公里%@",inc>0 ? [NSString stringWithFormat:@"$%@　",RDNumberText(inc)] : @"",RDFixed1(total),
+                  mi>0 ? [NSString stringWithFormat:@"　%@ 分",RDNumberText(mi)] : @""],NO);
+        if(inc>0){
+            line(out,need>1e-9 ? [NSString stringWithFormat:@"離肥單差 $%.0f",ceil(need-1e-9)] : [NSString stringWithFormat:@"超過肥單 $%.0f",floor(-need+1e-9)],NO);
+            line(out,[NSString stringWithFormat:@"每分鐘賺 $%.1f",inc/est],NO);
+        }
+        if(now>0){
+            NSDateFormatter *f=[[NSDateFormatter alloc] init];
+            [f setLocale:[[NSLocale alloc] initWithLocaleIdentifier:@"en_US_POSIX"]];
+            [f setDateFormat:@"HH:mm"];
+            line(out,[NSString stringWithFormat:@"預估 %@ 送完",[f stringFromDate:[NSDate dateWithTimeIntervalSince1970:now+est*60]]],NO);
+        }
+        if(!real) line(out,@"用卡片公里判（沒有真實路線）。",YES);
+        else {
+            if(!toShop) line(out,@"沒算你到店家那段。",YES);
+            if(flag(in,@"car")) line(out,@"這是用汽車路線估的。",YES);
+        }
     } else {
         BOOL busy=flag(in,@"busy");
         tag=busy ? @"算路線中…" : @"未判";
         if(!busy) line(out, flag(in,@"hw") ? @"路線含高速公路，公里不能用。" : (!flag(in,@"pts") ? @"需要確認好取餐和送餐兩個地址。" :
             (!flag(in,@"autoRoute") ? @"要開「自動算機車路線公里」才能判單。" : @"沒有路線公里。")),NO);
     }
-    if(inc>0){
-        double d=inc-RDBase;
-        if(d<-.05) line(out,[NSString stringWithFormat:@"低於每單底線 47.1 元，少 %@ 元。",RDFixed1(-d)],YES);
-        else line(out,[NSString stringWithFormat:@"比每單底線 47.1 元多 %@ 元。實際超過 %.0f 分鐘，分鐘底線會高過這筆收入。",RDFixed1(MAX(0,d)),floor(inc*60/RDHour)],NO);
-    }
+    if(inc>0 && inc<floorPay-.05 && (uber || y2027 || now<=0))
+        line(out,[NSString stringWithFormat:@"⚠低於每單底線 $%@",RDNumberText(floorPay)],YES);
     return [NSDictionary dictionaryWithObjectsAndKeys:tag,@"tag",out,@"lines",nil];
 }
 NSString *RDAfter(double inc, double a){
