@@ -21,8 +21,8 @@ details{border-top:2px solid var(--line);padding:8px 0}summary{min-height:44px;p
 </style></head><body>
 <header><h1>騎士查門牌</h1></header>
 <section><div class="row"><label class="btn">選接單截圖<input type="file" id="shot" accept="image/*" hidden></label><button id="paste" class="ghost">貼上截圖或文字</button><button id="clear" class="ghost">清除</button></div>
-<p class="soft">截圖只在這台手機辨識，不上傳、不保存。第一次要下載約 9 MB 辨識檔。目前只用熊貓接單畫面測過。</p>
-<p id="msg" class="soft" role="status">請停車後再操作。</p></section>
+<p class="soft">截圖只在這台手機辨識，不上傳、不保存。第一次開頁會下載約 6 MB 辨識檔，之後存在手機裡。目前只用熊貓接單畫面測過。</p>
+<p id="msg" class="soft" role="status">請停車後再操作。</p><p id="dl" class="soft"></p><progress id="bar" max="1" hidden style="width:100%"></progress></section>
 <section id="sum" style="padding-top:0" aria-live="polite"></section>
 <section><details id="edit" open><summary>讀到的內容（點欄位可改）</summary>
 <label>店名<input id="shop"></label>
@@ -158,9 +158,20 @@ $('demo').onclick=async()=>{try{const r=await fetch('demo.png');if(!r.ok)throw 0
 $('shot').onchange=()=>{const f=$('shot').files[0];$('shot').value='';if(f)shot(f)};
 for(const i of['q','shop','inc','km','min'])$(i).addEventListener('change',()=>{$(i).classList.remove('miss');if(i==='q')run();else summary()});
 $('stk').onchange=summary;
-let wk=null;
-function worker(){return wk??=(async()=>{if(!window.Tesseract)await new Promise((ok,no)=>{const e=document.createElement('script');e.src='vendor/tesseract.min.js';e.onload=ok;e.onerror=()=>{e.remove();no(Error('辨識程式下載失敗'))};document.head.append(e)});
-  const u=x=>new URL(x,location.href).href;return Tesseract.createWorker(['chi_tra','eng'],1,{workerPath:u('vendor/worker.min.js'),corePath:u('vendor/core'),langPath:u('vendor/lang')})})().catch(e=>{wk=null;throw e})}
+let wk=null,dl=null,onp=null;
+const paint=()=>new Promise(r=>setTimeout(r,30)),say=(t,f)=>{$('msg').textContent=t;const b=$('bar');b.hidden=f===undefined;if(f!=null)b.value=f;else b.removeAttribute('value')};
+const SIMD=()=>{try{return WebAssembly.validate(new Uint8Array([0,97,115,109,1,0,0,0,1,5,1,96,0,1,123,3,2,1,0,10,10,1,8,0,65,0,253,15,253,98,11]))}catch(e){return false}};
+// 辨識檔先抓進瀏覽器快取（sw.js 之後直接從快取給），順便算下載進度
+async function download(){if(!self.caches||!navigator.serviceWorker)return;
+  try{await navigator.serviceWorker.register('sw.js');await navigator.serviceWorker.ready;if(!navigator.serviceWorker.controller)await new Promise(r=>{navigator.serviceWorker.addEventListener('controllerchange',r,{once:true});setTimeout(r,3000)})}catch(e){}
+  const c=await caches.open('ocr-v1'),F=[['vendor/tesseract.min.js',62961],['vendor/worker.min.js',111162],SIMD()?['vendor/core/tesseract-core-simd-lstm.wasm.js',3954569]:['vendor/core/tesseract-core-lstm.wasm.js',3954181],['vendor/lang/chi_tra.traineddata.gz',1656239]];
+  const need=[];for(const f of F)if(!await c.match(f[0]))need.push(f);if(!need.length)return;
+  const total=need.reduce((n,f)=>n+f[1],0);let got=0;
+  for(const[u]of need){const r=await fetch(u);if(!r.ok)throw Error('辨識檔下載失敗');const rd=r.body.getReader(),parts=[];for(;;){const{done,value}=await rd.read();if(done)break;parts.push(value);got+=value.length;const f=Math.min(1,got/total);onp?.('下載辨識檔 '+Math.round(f*100)+'%（只有第一次）',f)}
+    try{await c.put(u,new Response(new Blob(parts),{headers:{'Content-Type':u.endsWith('.js')?'text/javascript':'application/octet-stream'}}))}catch(e){}}}
+function worker(){return wk??=(async()=>{await(dl??=download().catch(e=>{dl=null;throw e}));onp?.('啟動辨識中…',null);
+  if(!window.Tesseract)await new Promise((ok,no)=>{const e=document.createElement('script');e.src='vendor/tesseract.min.js';e.onload=ok;e.onerror=()=>{e.remove();no(Error('辨識程式下載失敗'))};document.head.append(e)});
+  const u=x=>new URL(x,location.href).href;return Tesseract.createWorker(['chi_tra'],1,{workerBlobURL:false,workerPath:u('vendor/worker.min.js'),corePath:u('vendor/core'),langPath:u('vendor/lang'),logger:m=>{if(m.status==='recognizing text')onp?.(null,m.progress)}})})().catch(e=>{wk=null;throw e})}
 async function picture(file){const url=URL.createObjectURL(file);try{const im=new Image();im.src=url;await im.decode();const W=1242,H=Math.round(im.height*W/im.width),c=document.createElement('canvas');c.width=W;c.height=H;const x=c.getContext('2d',{willReadFrequently:true});x.drawImage(im,0,0,W,H);return{c,x,W,H}}finally{URL.revokeObjectURL(url)}}
 // 找下方白色訂單卡（灰色拉條）、綠色金額那一行
 function layout({x,W,H}){const d=x.getImageData(0,0,W,H).data,at=(a,b)=>{const i=(b*W+a)*4;return[d[i],d[i+1],d[i+2]]},X=r=>Math.round(W*r);
@@ -169,27 +180,38 @@ function layout({x,W,H}){const d=x.getImageData(0,0,W,H).data,at=(a,b)=>{const i
   let y0=0,y1=0;for(let y=top;y<Math.min(H,top+W*.6);y++){let n=0;for(let a=0;a<W;a+=3)if(G(a,y))n++;if(n>4){if(!y0)y0=y;y1=y}else if(y0&&y-y1>6){if(y1-y0>W*.04)break;y0=y1=0}}
   if(y1-y0<=W*.04)return{top,amt:null};let l=W,r=0;for(let y=y0;y<=y1;y+=2)for(let a=0;a<W;a++)if(G(a,y)){if(a<l)l=a;if(a>r)r=a}
   return{top,amt:{y0,y1,l,r},G}}
+// 訂單卡的橫分隔線
+function dividers({x,W,H},from){const d=x.getImageData(0,0,W,H).data,out=[];let inside=false;for(let y=from;y<H*.95;y++){const g=[.02,.2,.5,.8,.98].every(r=>{const v=d[(y*W+Math.round(W*r))*4+1];return v>180&&v<230});if(g&&!inside)out.push(y);inside=g}return out}
+// 只把表頭、分鐘、取送地址三塊拼起來（跳過地圖、大金額、按鈕），縮到 0.75 倍辨識；找不到分隔線才讀整張卡
+function compose(P,L,whole){const W=P.W,x0=Math.round(W*.115),a=L.amt,D=a&&!whole?dividers(P,a.y1+10):[],s=D.length>1?.75:1,sw=W-x0;
+  const parts=D.length>1?[[L.top+30,a.y0-6],[a.y1+6,D[0]-3],[D[0]+4,D[1]-3]]:[[L.top,P.H]];
+  const c=document.createElement('canvas');c.width=Math.round(sw*s)+40;c.height=parts.reduce((n,[p,q])=>n+Math.round((q-p)*s)+20,20);const x=c.getContext('2d',{willReadFrequently:true});x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);let y=20;
+  for(const[p,q]of parts){const h=Math.round((q-p)*s);x.drawImage(P.c,x0,p,sw,q-p,20,y,Math.round(sw*s),h);y+=h+20}
+  const im=x.getImageData(0,0,c.width,c.height),d=im.data;for(let i=0;i<d.length;i+=4)d[i]=d[i+1]=d[i+2]=gray(d[i],d[i+1],d[i+2]);x.putImageData(im,0,0);return{c,cut:D.length>1}}
 function crop(src,sx,sy,sw,sh,scale,px){const c=document.createElement('canvas');c.width=Math.round(sw*scale)+40;c.height=Math.round(sh*scale)+40;const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(src,sx,sy,sw,sh,20,20,Math.round(sw*scale),Math.round(sh*scale));
   const im=x.getImageData(0,0,c.width,c.height),d=im.data;for(let i=0;i<d.length;i+=4){const v=px(d[i],d[i+1],d[i+2]);d[i]=d[i+1]=d[i+2]=v}x.putImageData(im,0,0);return c}
 const gray=(r,g,b)=>Math.round(.299*r+.587*g+.114*b);
-async function readShot(file){const P=await picture(file),L=layout(P),w=await worker(),W=P.W;
-  const ocr=async(c,psm)=>{await w.setParameters({tessedit_pageseg_mode:psm,preserve_interword_spaces:'1'});return(await w.recognize(c)).data.text};
-  const body=await ocr(crop(P.c,Math.round(W*.115),L.top,W-Math.round(W*.115),P.H-L.top,1,gray),'3'),o=order(body);
+async function readShot(file){const P=await picture(file);await paint();const L=layout(P),w=await worker(),W=P.W;
+  const ocr=async(c,psm,only='')=>{await w.setParameters({tessedit_pageseg_mode:psm,preserve_interword_spaces:'1',tessedit_char_whitelist:only});return(await w.recognize(c)).data.text};
+  const step=t=>{onp=(m,f)=>say(m||t,f);say(t,0)};step('讀地址和分鐘…');await paint();
+  const C=compose(P,L);let body=await ocr(C.c,'6'),o=order(body);
+  if(C.cut&&(o.addresses.length<2||!o.minutes)){step('再讀一次整張訂單卡…');body=await ocr(compose(P,L,true).c,'3');o=order(body)}
+  step('讀金額和公里…');
   let income='',km='';
   if(L.amt){const{y0,y1,l,r}=L.amt,h=y1-y0;
     income=((await ocr(crop(P.c,l-6,y0-6,r-l+12,h+12,1,(a,g,b)=>g>a+30&&g>b+25?0:255),'7')).match(/\d+(?:\.\d+)?/)||[])[0]||'';
-    km=((await ocr(crop(P.c,r+8,y0+h/4,Math.min(W-r-8,W*.2),h*3/4+4,2,gray),'7')).match(/\d+\.\d+|\d+/)||[])[0]||''}
+    km=((await ocr(crop(P.c,r+8,y0+h/4,Math.min(W-r-8,W*.2),h*3/4+4,1,gray),'7','0123456789.()')).match(/\d+\.\d+|\d+/)||[])[0]||''}
   const t=body.normalize('NFKC').split('\n').map(s=>s.trim()).filter(Boolean),first=o.addresses[0],k=first?t.indexOf(first):-1;
   const shop=k>0&&!/分鐘|收入|公里|\$/.test(t[k-1])?t[k-1].replace(/([\u4e00-\u9fff]) (?=[\u4e00-\u9fff])/g,'$1'):'';
-  return{income:income||o.income,km:km||o.km,minutes:o.minutes,stacked:o.stacked,addresses:o.addresses.map(x=>x.replace(/([\d號])[\s,.，]+(4\d{2}(?:\d{2,3})?)[\s,.，]+(?=Taichung|[臺台]中市)/,'$1 , $2, ')),shop}}
+  return{income:income||o.income,km:km||o.km,minutes:o.minutes,stacked:o.stacked,addresses:o.addresses.map(x=>x.replace(/^\s*[(（].{0,4}?[)）].{0,3}?(?=[臺台]中市)/,'').replace(/([\d號])[\s,.，]+(4\d{2}(?:\d{2,3})?)[\s,.，]+(?=Taichung|[臺台]中市)/,'$1 , $2, ')),shop}}
 async function shot(file){const me=++seq;last=null;act='';for(const i of['q','shop','inc','km','min']){$(i).value='';$(i).classList.remove('miss')}$('stk').checked=false;$('sum').replaceChildren();$('out').replaceChildren();
-  $('msg').textContent='讀截圖中…（第一次要下載辨識檔，請等一下）';
-  try{const o=await readShot(file);if(me!==seq)return;fill(o);$('shop').value=o.shop;$('edit').open=true;
+  const t0=performance.now();onp=(m,f)=>say(m||'讀截圖中…',f);say('讀截圖中…',null);
+  try{const o=await readShot(file);if(me!==seq)return;onp=null;$('dl').textContent='';$('bar').hidden=true;const sec=((performance.now()-t0)/1000).toFixed(1);fill(o);$('shop').value=o.shop;$('edit').open=true;
     const miss=[['inc','金額',$('inc').value],['km','App 公里',$('km').value],['min','App 分鐘',$('min').value],['q','地址',o.addresses.length>1]].filter(m=>!m[2]);for(const m of miss)$(m[0]).classList.add('miss');
-    const note=miss.length?'沒讀到：'+miss.map(m=>m[1]).join('、')+'。點紅框欄位補上。':'讀完了，請核對金額和門牌號碼。';
+    const note=miss.length?'沒讀到：'+miss.map(m=>m[1]).join('、')+'。點紅框欄位補上。':'讀完了（'+sec+' 秒），請核對金額和門牌號碼。';
     if(o.addresses.length)await run();else summary();$('msg').textContent=note}
-  catch(e){if(me===seq){$('msg').textContent='這張讀不了，請重選或手動輸入。'+(e&&e.message||'');$('edit').open=true}}}
-$('clear').onclick=()=>{seq++;for(const i of['q','shop','inc','km','min']){$(i).value='';$(i).classList.remove('miss')}$('stk').checked=false;act='';last=null;$('sum').replaceChildren();$('out').replaceChildren();$('msg').textContent='請停車後再操作。';$('edit').open=true};
+  catch(e){if(me===seq){onp=null;$('bar').hidden=true;$('msg').textContent='這張讀不了，請重選或手動輸入。'+(e&&e.message||'');$('edit').open=true}}}
+$('clear').onclick=()=>{seq++;onp=null;$('bar').hidden=true;for(const i of['q','shop','inc','km','min']){$(i).value='';$(i).classList.remove('miss')}$('stk').checked=false;act='';last=null;$('sum').replaceChildren();$('out').replaceChildren();$('msg').textContent='請停車後再操作。';$('edit').open=true};
 $('copy').onclick=async()=>{try{await navigator.clipboard.writeText(recs().map(r=>r.x).join('\n\n'));$('copy').textContent='已複製'}catch(e){$('copy').textContent='請長按文字複製'}};$('wipe').onclick=()=>{ls('recs','[]');list()};list();
 function fromHash(){if(!location.hash.startsWith('#t='))return;let t='';try{t=decodeURIComponent(location.hash.slice(3).replace(/\+/g,' '))}catch(e){}history.replaceState(null,'',location.pathname);if(t){$('clear').onclick();$('q').value=t;run()}}
 // ?amt=&km=&min=&from=&to=&stk=1（# 開頭也收，# 後面的內容不會送到網站伺服器）
@@ -201,5 +223,8 @@ function fromParams(){const re=/^[?#](?:.*&)?(?:amt|km|min|from|to|stk)=/,src=re
   run();return true}
 function fromUrl(){if(!fromParams())fromHash()}
 addEventListener('hashchange',fromUrl);fromUrl();
+// 開頁就先把辨識檔備好，截圖進來不用再等
+if(!navigator.connection?.saveData)setTimeout(()=>{if(onp)return;let shown=false;const mine=onp=(m,f)=>{if(m){shown=true;$('dl').textContent=m;$('bar').hidden=false;if(f!=null)$('bar').value=f;else $('bar').removeAttribute('value')}};
+  const done=t=>{if(shown)$('dl').textContent=t;if(onp===mine){onp=null;$('bar').hidden=true}};worker().then(()=>done('辨識檔備好了。'),()=>done('辨識檔下載沒成功，選截圖時會再試。'))},800);
 }
 </script></body></html>
