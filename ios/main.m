@@ -75,7 +75,7 @@ static void openWeb(NSString *u){
     UITextField *f=[UITextField new]; f.borderStyle=UITextBorderStyleRoundedRect; f.placeholder=hint;
     if(decimal) f.keyboardType=UIKeyboardTypeDecimalPad;
     [f.heightAnchor constraintGreaterThanOrEqualToConstant:40].active=YES;
-    [f addAction:[UIAction actionWithHandler:^(UIAction *a){ [self render]; }] forControlEvents:UIControlEventEditingChanged];
+    [f addAction:[UIAction actionWithHandler:^(UIAction *a){ self->_fold=NO; [self render]; }] forControlEvents:UIControlEventEditingChanged]; // 打字中不收起
     return f;
 }
 - (UIView *)titled:(NSString *)t view:(UIView *)v {
@@ -592,7 +592,7 @@ static NSArray *rows(NSArray *obs){ // 同一橫列併成一行
 }
 
 // ---------- 判單牌 ----------
-- (void)kmEdited { _kmWarn=nil; [self render]; } // 自己改過就收掉提示
+- (void)kmEdited { _fold=NO; _kmWarn=nil; [self render]; } // 自己改過就收掉提示
 - (void)render {
     [self empty:_sum];
     if(_kmWarn) [_sum addArrangedSubview:plate(@[label(_kmWarn,17,YES,UIColor.systemOrangeColor)])];
