@@ -48,7 +48,7 @@ addEventListener('DOMContentLoaded',function(){setTimeout(tick,300)});setTimeout
 <section><details><summary>設定</summary>
 <label class="tick"><input type="checkbox" id="ui-osrm">自動算機車路線公里</label><p class="soft">會把取餐和送餐的座標傳給 Valhalla 公開伺服器，不傳地址文字。Valhalla 失敗時，座標改傳 OSRM 公開伺服器算汽車路線。</p>
 <label class="tick"><input type="checkbox" id="ui-gps">把我現在的位置到店家也算進去</label><p class="soft">會多傳你的位置給算路線的伺服器。沒勾的話，判單只算店家到客人。</p>
-<div class="row"><label>大魚：預估時薪至少<input id="ui-tbig" inputmode="decimal"></label><label>普通：預估時薪至少<input id="ui-tmid" inputmode="decimal"></label></div><p class="soft">低於「普通」就是功德單。預估分鐘＝6＋2.2×真實公里。</p>
+<div class="row"><label>肥單：預估時薪至少<input id="ui-tbig" inputmode="decimal"></label><label>普通：預估時薪至少<input id="ui-tmid" inputmode="decimal"></label></div><p class="soft">低於「普通」就是功德單。預估分鐘＝6＋2.2×真實公里。</p>
 <div class="row"><button id="ui-demo" class="ghost">用範例圖試讀</button></div></details>
 <details><summary>暫存紀錄</summary><p class="soft">只存在這台手機，超過 24 小時會在下次開啟時刪除。</p><div id="ui-recs"></div>
 <div class="row"><button id="ui-copy" class="ghost">複製全部</button><button id="ui-wipe" class="ghost">清空</button></div></details>
@@ -99,7 +99,7 @@ function order(t){t=t.normalize('NFKC');const i=t.search(/每單收入|夾單訂
 function dist(a,b){return Math.hypot((a.lat-b.lat)*110.77,(a.lon-b.lon)*101.6)}
 const LAW={base:47.1,hour:256.25};
 function due(min){return Math.max(LAW.base,Math.round(min*LAW.hour/60*100)/100)}
-function grade(inc,km,big,mid){const min=6+2.2*km,rate=inc*60/min;return{min,rate,level:rate>=big-1e-9?'大魚':rate>=mid-1e-9?'普通':'功德單'}}
+function grade(inc,km,big,mid){const min=6+2.2*km,rate=inc*60/min;return{min,rate,level:rate>=big-1e-9?'肥單':rate>=mid-1e-9?'普通':'功德單'}}
 /*END*/
 {
 const $=i=>document.getElementById('ui-'+i),el=(t,x,c)=>{const e=document.createElement(t);if(x!=null)e.textContent=x;if(c)e.className=c;return e};

@@ -217,7 +217,7 @@ NSDictionary *RDParams(NSString *url){
 double RDDue(double minutes){ return MAX(RDBase, round(minutes*RDHour/60*100)/100); }
 NSDictionary *RDGrade(double inc, double km, double big, double mid){
     double min=6+2.2*km, rate=inc*60/min;
-    NSString *level = rate>=big-1e-9 ? @"大魚" : (rate>=mid-1e-9 ? @"普通" : @"功德單");
+    NSString *level = rate>=big-1e-9 ? @"肥單" : (rate>=mid-1e-9 ? @"普通" : @"功德單");
     return [NSDictionary dictionaryWithObjectsAndKeys:[NSNumber numberWithDouble:min],@"min",
             [NSNumber numberWithDouble:rate],@"rate",level,@"level",nil];
 }

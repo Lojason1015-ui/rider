@@ -41,7 +41,7 @@ int main(void){ @autoreleasepool { // 地址全是假的
 
     CHECK(RDDue(5)==47.1); CHECK(fabs(RDDue(30)-128.13)<0.001 || fabs(RDDue(30)-128.12)<0.001); CHECK(RDDue(60)==256.25);
     // 10 公里＝28 分鐘
-    CHECK([s(RDGrade(130.67,10,280,250),@"level") isEqualToString:@"大魚"]);
+    CHECK([s(RDGrade(130.67,10,280,250),@"level") isEqualToString:@"肥單"]);
     CHECK([s(RDGrade(130.6,10,280,250),@"level") isEqualToString:@"普通"]);
     CHECK([s(RDGrade(116,10,280,250),@"level") isEqualToString:@"功德單"]);
 
@@ -60,7 +60,7 @@ int main(void){ @autoreleasepool { // 地址全是假的
     CHECK([RDFixed1(0.25) isEqualToString:@"0.3"] && [RDNumberText(80) isEqualToString:@"80"] && [RDNumberText(102.09) isEqualToString:@"102.09"]);
     NSDictionary *in=[NSDictionary dictionaryWithObjectsAndKeys:@"130.67",@"income",[NSNumber numberWithDouble:10],@"road",@"280",@"big",@"250",@"mid",
         [NSNumber numberWithBool:YES],@"pts",[NSNumber numberWithInt:2],@"count",nil];
-    CHECK([[RDVerdict(in) objectForKey:@"tag"] isEqualToString:@"大魚"]);
+    CHECK([[RDVerdict(in) objectForKey:@"tag"] isEqualToString:@"肥單"]);
     NSMutableDictionary *x=[NSMutableDictionary dictionaryWithDictionary:in]; [x setObject:[NSNumber numberWithBool:YES] forKey:@"stacked"];
     CHECK([[RDVerdict(x) objectForKey:@"tag"] isEqualToString:@"夾單不判"]);
     CHECK(RDVerdict([NSDictionary dictionary])==nil);

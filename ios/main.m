@@ -180,7 +180,7 @@ static void openWeb(NSString *u){
     for(UITextField *f in @[_big,_mid])
         [f addAction:[UIAction actionWithHandler:^(UIAction *a){ [w saveThresholds]; }] forControlEvents:UIControlEventEditingChanged];
     UIStackView *th=stack(YES);
-    [th addArrangedSubview:[self titled:@"大魚時薪（元）" view:_big]];
+    [th addArrangedSubview:[self titled:@"肥單時薪（元）" view:_big]];
     [th addArrangedSubview:[self titled:@"普通時薪（元）" view:_mid]];
     [_settings addArrangedSubview:th];
     _upanda=[self field:@"260" decimal:YES]; _uuber=[self field:@"200" decimal:YES]; _ugap=[self field:@"8" decimal:YES];
@@ -608,7 +608,7 @@ static NSArray *rows(NSArray *obs){ // 同一橫列併成一行
         @"pickup":@(_shopAddr.text.length>0 && pts!=nil), @"autoRoute":@(_auto.on)}) : RDVerdict(in);
     if(v){
         NSString *tag=v[@"tag"];
-        UIColor *c=([tag isEqualToString:@"大魚"] || [tag isEqualToString:@"接"]) ? UIColor.systemGreenColor :
+        UIColor *c=([tag isEqualToString:@"肥單"] || [tag isEqualToString:@"接"]) ? UIColor.systemGreenColor :
             [tag isEqualToString:@"灰區"] ? UIColor.systemOrangeColor : [tag isEqualToString:@"不接"] ? UIColor.systemRedColor : [tag isEqualToString:@"普通"] ? UIColor.systemBlueColor :
             [tag isEqualToString:@"功德單"] ? UIColor.systemRedColor : UIColor.labelColor;
         NSMutableArray *views=[NSMutableArray arrayWithObject:label(tag,34,YES,c)];
