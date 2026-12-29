@@ -28,11 +28,11 @@ details{border-top:2px solid var(--line);padding:8px 0}summary{min-height:44px;p
 <div class="nums"><label>收入<input id="inc" inputmode="decimal"></label><label>App 公里<input id="km" inputmode="decimal"></label><label>App 分鐘<input id="min" inputmode="decimal"></label></div>
 <div class="row"><button id="go">查詢</button></div></details>
 <details><summary>設定</summary>
-<label class="tick"><input type="checkbox" id="osrm">自動算路線公里</label><p class="soft">會把取餐和送餐的座標傳給 OSRM 公開伺服器，不傳地址文字。</p>
-<label class="tick"><input type="checkbox" id="gps">把我現在的位置到店家也算進去</label><p class="soft">會多傳你的位置給 OSRM。</p></details>
+<label class="tick"><input type="checkbox" id="osrm">自動算機車路線公里</label><p class="soft">會把取餐和送餐的座標傳給 Valhalla 公開伺服器，不傳地址文字。Valhalla 失敗時，座標改傳 OSRM 公開伺服器算汽車路線。</p>
+<label class="tick"><input type="checkbox" id="gps">把我現在的位置到店家也算進去</label><p class="soft">會多傳你的位置給算路線的伺服器。</p></details>
 <details><summary>暫存紀錄</summary><p class="soft">只存在這台手機，超過 24 小時會在下次開啟時刪除。</p><div id="recs"></div>
 <div class="row"><button id="copy" class="ghost">複製全部</button><button id="wipe" class="ghost">清空</button></div></details>
-<p class="soft">門牌點位：臺中市政府 115 年 11 月 GIS 門牌。點位不一定是大門，請看現場門牌。路線：OSRM，地圖資料 © OpenStreetMap 貢獻者，以汽車計算。</p></section>
+<p class="soft">門牌點位：臺中市政府 115 年 11 月 GIS 門牌。點位不一定是大門，請看現場門牌。路線：Valhalla 機車模式（備援：OSRM 汽車路線），地圖資料 © OpenStreetMap 貢獻者。請以現場標誌為準，禁行機車的路不要走。</p></section>
 <script>
 /*CORE*/
 const ZIP={400:'中區',401:'東區',402:'南區',403:'西區',404:'北區',406:'北屯區',407:'西屯區',408:'南屯區',411:'太平區',412:'大里區',413:'霧峰區',414:'烏日區',420:'豐原區',421:'后里區',422:'石岡區',423:'東勢區',424:'和平區',426:'新社區',427:'潭子區',428:'大雅區',429:'神岡區',432:'大肚區',433:'沙鹿區',434:'龍井區',435:'梧棲區',436:'清水區',437:'大甲區',438:'外埔區',439:'大安區'};
@@ -106,28 +106,32 @@ const recs=()=>{try{return JSON.parse(ls('recs')||'[]').filter(r=>Date.now()-r.t
 function list(){const a=recs();ls('recs',JSON.stringify(a));$('recs').replaceChildren(...(a.length?a.map(r=>el('div',r.x,'rec')):[el('p','還沒有紀錄。')]))}
 $('osrm').checked=ls('osrm')!=='0';$('gps').checked=ls('gps')==='1';for(const k of['osrm','gps'])$(k).onchange=()=>{ls(k,$(k).checked?'1':'0');if(last)route()};
 const osrm=async p=>{const c=new AbortController(),t=setTimeout(()=>c.abort(),7000);try{const r=await fetch('https://router.project-osrm.org/route/v1/driving/'+p.map(x=>x.lon.toFixed(5)+','+x.lat.toFixed(5)).join(';')+'?overview=false',{signal:c.signal,referrerPolicy:'no-referrer'}),j=await r.json();if(j.code!=='Ok'||!j.routes?.length||j.waypoints.some(w=>w.distance>150))throw Error();return j.routes[0].legs.map(l=>l.distance/1000)}finally{clearTimeout(t)}};
+const moto=async p=>{const c=new AbortController(),t=setTimeout(()=>c.abort(),7000);try{const r=await fetch('https://valhalla1.openstreetmap.de/route',{method:'POST',body:JSON.stringify({locations:p.map(x=>({lat:+x.lat.toFixed(5),lon:+x.lon.toFixed(5),search_cutoff:150})),costing:'motorcycle',costing_options:{motorcycle:{use_highways:0,use_tolls:0}},units:'kilometers',directions_type:'none'}),signal:c.signal,referrerPolicy:'no-referrer'}),j=await r.json(),T=j.trip;if(!r.ok||!T||T.status!==0||T.legs.length!==p.length-1)throw Error();const g=T.legs.map(l=>l.summary.length);if(!g.every(Number.isFinite))throw Error();return{g,hw:!!T.summary.has_highway}}finally{clearTimeout(t)}};
 const here=()=>new Promise((ok,no)=>navigator.geolocation?navigator.geolocation.getCurrentPosition(p=>ok({lat:p.coords.latitude,lon:p.coords.longitude}),no,{enableHighAccuracy:true,timeout:6000,maximumAge:15000}):no());
-async function route(){const L=last,me=seq;if(!L||!L.pts)return;L.road=null;L.toShop=null;L.note='';
+async function route(){const L=last,me=seq;if(!L||!L.pts)return;L.road=null;L.toShop=null;L.note='';L.car=false;
   if(!$('osrm').checked){L.note='';return summary()}
   L.note='正在算路線…';summary();let pos=null,bad='';
   if($('gps').checked)try{pos=await here()}catch(e){bad='讀不到你的位置，只算店家到客人。'}
   if(me!==seq)return;
-  try{const g=await osrm(pos?[pos,...L.pts]:L.pts);if(me!==seq)return;if(pos)L.toShop=g.shift();L.road=g.reduce((a,b)=>a+b,0);L.note=bad}catch(e){if(me!==seq)return;L.note='路線服務沒有回應，請改按「Google 路線」。'}
+  const P=pos?[pos,...L.pts]:L.pts;let g,car=false,warn='';
+  try{const m=await moto(P);g=m.g;if(m.hw)warn='這條路線含高速公路，機車不能走，公里數不要用。'}
+  catch(e){if(me!==seq)return;car=true;try{g=await osrm(P)}catch(e2){if(me!==seq)return;L.note='路線服務沒有回應，請改按「Google 路線」。';return summary()}warn='機車路線算不出來，以上是汽車路線。'}
+  if(me!==seq)return;if(pos)L.toShop=g.shift();L.road=g.reduce((a,b)=>a+b,0);L.car=car;L.note=[warn,bad].filter(Boolean).join(' ')
   summary()}
 function summary(){const S=$('sum');S.replaceChildren();if(!last)return;const L=last,inc=num('inc'),km=num('km'),mi=num('min'),W=law(new Date());
   if(!L.pts){if(L.count>1)S.append(el('p','有地址還沒確認，所以不算距離。','warn'))}
   else{
-    if(L.road!=null){S.append(el('p','店家到客人 '+L.road.toFixed(1)+' 公里','big'));
+    if(L.road!=null){S.append(el('p','店家到客人 '+L.road.toFixed(1)+' 公里（'+(L.car?'汽車':'機車')+'路線）','big'));
       if(L.toShop!=null)S.append(el('p','你到店家 '+L.toShop.toFixed(1)+' 公里，全程 '+(L.road+L.toShop).toFixed(1)+' 公里。'));
       if(km&&!stacked){const d=(t,v)=>t+(Math.abs(km-v)<.05?'一樣':(km>v?'多 ':'少 ')+Math.abs(km-v).toFixed(1)+' 公里');
         S.append(el('p','App 寫 '+km+' 公里，比店家到客人'+d('',L.road)+(L.toShop!=null?'，比全程'+d('',L.road+L.toShop):'')+'。'));if(L.toShop==null&&km>L.road+.3)S.append(el('p','多的部分可能是你到店家的路程。','soft'))}}
     if(L.note)S.append(el('p',L.note,'soft'));
-    const c=p=>p.lat+','+p.lon,P=L.pts,a=el('a','Google 路線','btn');a.target='_blank';a.rel='noopener';a.href='https://www.google.com/maps/dir/?api=1&travelmode=driving&origin='+c(P[0])+'&destination='+c(P[P.length-1])+(P.length>2?'&waypoints='+encodeURIComponent(P.slice(1,-1).map(c).join('|')):'');
+    const c=p=>p.lat+','+p.lon,P=L.pts,a=el('a','Google 路線','btn');a.target='_blank';a.rel='noopener';a.href='https://www.google.com/maps/dir/?api=1&travelmode=two-wheeler&origin='+c(P[0])+'&destination='+c(P[P.length-1])+(P.length>2?'&waypoints='+encodeURIComponent(P.slice(1,-1).map(c).join('|')):'');
     const r=el('div',null,'row');r.append(a);S.append(r)}
   if(stacked)S.append(el('p','夾單：App 只顯示增加的公里和金額，不能跟全程比。','warn'));
   if(inc&&!stacked){const D=el('details');D.append(el('summary','送完後，查有沒有少給'));const l=el('label','接單到完成幾分鐘'),x=el('input'),q=el('p',null,'warn');x.id='act';x.inputMode='decimal';x.value=act;l.append(x);
     const chk=()=>{const a=parseFloat(act);if(!(a>0)){q.textContent='';return}const d=due(a,W);q.textContent=(inc<d-.05?'少給約 '+(d-inc).toFixed(1)+' 元。':'沒有少給。')+a+' 分鐘的基本報酬至少 '+d.toFixed(1)+' 元。'};x.oninput=()=>{act=x.value;chk()};if(act)D.open=true;D.append(l,q,el('p','請把「收入」改成明細上的基本報酬再比，小費和獎金不算。','soft'));chk();S.append(D)}
-  const b=el('button','存進暫存','ghost');b.onclick=()=>{const t=Date.now(),a=parseFloat(act);const x=[new Date(t).toLocaleString('zh-TW',{hour12:false}),inc?'收入 '+inc+' 元':'',km?'App '+km+' 公里':'',mi?'App '+mi+' 分鐘':'',L.road!=null?'店家到客人 '+L.road.toFixed(1)+' 公里':'',L.toShop!=null?'你到店家 '+L.toShop.toFixed(1)+' 公里':'',a>0?'實際 '+a+' 分鐘，底線 '+due(a,W).toFixed(1)+' 元':'',...L.rows].filter(Boolean).join('\n');ls('recs',JSON.stringify([{t,x},...recs()]));list();b.textContent=recs().some(r=>r.t===t)?'已存':'無法暫存';b.disabled=true};
+  const b=el('button','存進暫存','ghost');b.onclick=()=>{const t=Date.now(),a=parseFloat(act);const x=[new Date(t).toLocaleString('zh-TW',{hour12:false}),inc?'收入 '+inc+' 元':'',km?'App '+km+' 公里':'',mi?'App '+mi+' 分鐘':'',L.road!=null?'店家到客人 '+L.road.toFixed(1)+' 公里（'+(L.car?'汽車':'機車')+'）':'',L.toShop!=null?'你到店家 '+L.toShop.toFixed(1)+' 公里':'',a>0?'實際 '+a+' 分鐘，底線 '+due(a,W).toFixed(1)+' 元':'',...L.rows].filter(Boolean).join('\n');ls('recs',JSON.stringify([{t,x},...recs()]));list();b.textContent=recs().some(r=>r.t===t)?'已存':'無法暫存';b.disabled=true};
   const r=el('div',null,'row');r.append(b);S.append(r)}
 function fill(o){const n=v=>{const x=parseFloat(v);return x>0?String(x):''};$('q').value=o.addresses.join('\n');$('inc').value=n(o.income);$('km').value=n(o.km);$('min').value=n(o.minutes);stacked=o.stacked;act=''}
 async function run(){const me=++seq,raw=$('q').value;if(/公里|每單收入|夾單/.test(raw)){const o=order(raw);if(!o.addresses.length){$('msg').textContent='文字裡找不到地址，請手動輸入。';$('edit').open=true;return}fill(o)}
