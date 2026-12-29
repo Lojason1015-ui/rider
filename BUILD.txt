@@ -1,0 +1,5 @@
+ae0d57fec0703d53f976845ae892f6a737104b36238ac25a36a8d6403c19020a  Rider-1.4.0.ipa
+f2b339868f531e7c8a0287b96e9f18ce3b388b2f5a1ea624f622b7d462d2012c  com.lojason.rider_1.4.0_iphoneos-arm64e.deb
+commit 2551920055b215fddfcbc8af93be3b6f26582d6d
+Xcode 26.6
+Build version 17F113
