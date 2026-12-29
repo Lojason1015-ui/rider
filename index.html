@@ -15,21 +15,22 @@ textarea,input:not([type=checkbox]){display:block;width:100%;min-height:46px;fon
 .nums{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:10px}label{font-size:14px;font-weight:700}
 .tick{display:flex;align-items:center;gap:10px;min-height:44px;font-size:16px;font-weight:400}.tick input{width:24px;height:24px;flex:none;accent-color:var(--plate)}
 .item{border-top:2px solid var(--line);padding:10px 0}.plate{background:var(--plate);color:#fff;border-radius:10px;padding:16px;margin:8px 0;box-shadow:inset 0 0 0 3px var(--plate),inset 0 0 0 5px #fff}
-.plate b{display:block;font-size:28px;line-height:1.25;font-weight:900}.plate .btn{background:#fff;color:#00593b;border-color:#fff}.plate .bad{background:#fff;color:#a3260f;font-weight:700;padding:6px 10px;border-radius:6px}
+.plate b{display:block;font-size:28px;line-height:1.25;font-weight:900}.plate .btn{background:#fff;color:#00593b;border-color:#fff}.verdict b{font-size:44px}.verdict p{font-size:19px;font-weight:700}.verdict .small{font-size:15px;font-weight:400}.plate .bad{background:#fff;color:#a3260f;font-weight:700;padding:6px 10px;border-radius:6px}
 details{border-top:2px solid var(--line);padding:8px 0}summary{min-height:44px;padding-top:8px;font-weight:700}.rec{border-top:1px solid var(--line);padding:10px 0;white-space:pre-line}
 </style></head><body>
 <header><h1>騎士查門牌</h1></header>
 <section><div class="row"><button id="paste">貼上並查詢</button><button id="clear" class="ghost">清除</button></div>
 <p id="msg" class="soft" role="status">請停車後再操作。</p></section>
-<section id="out" style="padding-top:0"></section>
 <section id="sum" style="padding-top:0" aria-live="polite"></section>
+<section id="out" style="padding-top:0"></section>
 <section><details id="edit" open><summary>地址與訂單數字</summary>
 <label for="q">第一行取餐，之後送餐</label><textarea id="q" placeholder="也可以整段貼上截圖文字"></textarea>
 <div class="nums"><label>收入<input id="inc" inputmode="decimal"></label><label>App 公里<input id="km" inputmode="decimal"></label><label>App 分鐘<input id="min" inputmode="decimal"></label></div>
 <div class="row"><button id="go">查詢</button></div></details>
 <details><summary>設定</summary>
 <label class="tick"><input type="checkbox" id="osrm">自動算機車路線公里</label><p class="soft">會把取餐和送餐的座標傳給 Valhalla 公開伺服器，不傳地址文字。Valhalla 失敗時，座標改傳 OSRM 公開伺服器算汽車路線。</p>
-<label class="tick"><input type="checkbox" id="gps">把我現在的位置到店家也算進去</label><p class="soft">會多傳你的位置給算路線的伺服器。</p></details>
+<label class="tick"><input type="checkbox" id="gps">把我現在的位置到店家也算進去</label><p class="soft">會多傳你的位置給算路線的伺服器。沒勾的話，判單只算店家到客人。</p>
+<div class="row"><label>大魚：預估時薪至少<input id="tbig" inputmode="decimal"></label><label>普通：預估時薪至少<input id="tmid" inputmode="decimal"></label></div><p class="soft">低於「普通」就是功德單。預估分鐘＝6＋2.2×真實公里。</p></details>
 <details><summary>暫存紀錄</summary><p class="soft">只存在這台手機，超過 24 小時會在下次開啟時刪除。</p><div id="recs"></div>
 <div class="row"><button id="copy" class="ghost">複製全部</button><button id="wipe" class="ghost">清空</button></div></details>
 <p class="soft">門牌點位：臺中市政府 115 年 11 月 GIS 門牌。點位不一定是大門，請看現場門牌。路線：Valhalla 機車模式（備援：OSRM 汽車路線），地圖資料 © OpenStreetMap 貢獻者。請以現場標誌為準，禁行機車的路不要走。</p></section>
@@ -76,15 +77,9 @@ function order(t){t=t.normalize('NFKC');const i=t.search(/每單收入|夾單訂
   return{income:g(/(\d+(?:\.\d+)?)\s*\$/)||g(/\$\s*(\d+(?:\.\d+)?)/),km:g(/(\d+(?:\.\d+)?)\s*公里/),minutes:g(/(\d+)\s*分鐘/),stacked:/夾單/.test(t),
     addresses:t.split('\n').map(s=>s.trim()).filter(s=>/\d/.test(s)&&!/^樓層|公里|分鐘|\$/.test(s)&&(/[路街道巷村]/.test(s)||/\b(Rd|Road|Blvd|St|Street|Lane)\b/i.test(s))&&(!parse(s).err||/[A-Za-z]{3}/.test(s)))}}
 function dist(a,b){return Math.hypot((a.lat-b.lat)*110.77,(a.lon-b.lon)*101.6)}
-function law(d){const y=new Date(d.getTime()+288e5).getUTCFullYear();return y>=2027?{y,hour:205*1.25,base:47.1}:{y,hour:245,base:45}}
-function due(min,L){return Math.max(L.base,Math.round(min*L.hour/60*100)/100)}
-function grade(o){const p=o.inc/o.min,k=o.km?o.inc/o.km:0;
-  if(o.inc<due(o.min,o.law)-2.2)return['低於法定底線','照 App 時間，至少要 '+due(o.min,o.law).toFixed(1)+' 元。'];
-  if(p>=o.fat&&!o.bad&&!o.far)return['肥單','每分鐘達到你的肥單門檻。'];
-  if(o.bad)return['垃圾單','你標記了出餐慢、難停車或難上樓。'];
-  if(o.far)return['功德單','你標記了送到偏遠、要空車回來。'];
-  if(k&&k<o.perkm)return['功德單','每公里低於 '+o.perkm+' 元，路遠錢少。'];
-  return['普通單','錢在底線以上，但沒到肥單。']}
+const LAW={base:47.1,hour:256.25};
+function due(min){return Math.max(LAW.base,Math.round(min*LAW.hour/60*100)/100)}
+function grade(inc,km,big,mid){const min=6+2.2*km,rate=inc*60/min;return{min,rate,level:rate>=big-1e-9?'大魚':rate>=mid-1e-9?'普通':'功德單'}}
 /*END*/
 {
 const $=i=>document.getElementById(i),el=(t,x,c)=>{const e=document.createElement(t);if(x!=null)e.textContent=x;if(c)e.className=c;return e};
@@ -105,33 +100,44 @@ const num=i=>{const v=parseFloat($(i).value);return v>0?v:0},ls=(k,v)=>{try{if(v
 const recs=()=>{try{return JSON.parse(ls('recs')||'[]').filter(r=>Date.now()-r.t<864e5)}catch(e){return[]}};
 function list(){const a=recs();ls('recs',JSON.stringify(a));$('recs').replaceChildren(...(a.length?a.map(r=>el('div',r.x,'rec')):[el('p','還沒有紀錄。')]))}
 $('osrm').checked=ls('osrm')!=='0';$('gps').checked=ls('gps')==='1';for(const k of['osrm','gps'])$(k).onchange=()=>{ls(k,$(k).checked?'1':'0');if(last)route()};
+const th=()=>{const big=num('tbig')||280,mid=num('tmid')||250;return{big,mid:Math.min(mid,big)}};
+for(const[i,d]of[['tbig',280],['tmid',250]]){$(i).value=ls(i)||d;$(i).oninput=()=>{ls(i,num(i)?String(num(i)):'');summary()}}
+$('q').oninput=()=>{stacked=false};
+function verdict(L,inc,km,mi){const v=el('div',null,'plate verdict'),add=(t,c)=>v.append(el('p',t,c));let tag='';
+  if(stacked||L.count>2){tag='夾單不判';v.append(el('b',tag));const a=[inc?inc+' 元':'',km?km+' 公里':'',mi?mi+' 分鐘':''].filter(Boolean);add(a.length?'增加量：'+a.join('、'):'填收入和 App 公里可看增加量。');return{v,tag}}
+  if(!L.pts&&!inc)return null;
+  const total=L.road==null?null:L.road+(L.toShop||0),g=total==null?null:grade(inc,total,th().big,th().mid);
+  if(total!=null&&!L.hw){tag=inc?g.level:'填收入就判';v.append(el('b',tag));add('真實 '+total.toFixed(1)+' 公里・預估 '+Math.round(g.min)+' 分鐘');if(inc)add(inc+' 元・預估時薪 '+Math.floor(g.rate)+' 元');
+    if(L.toShop==null)add('沒算你到店家那段，實際時薪會更低。','bad');if(L.car)add('這是用汽車路線估的。','bad')}
+  else{v.append(el('b',L.busy?'算路線中…':'未判'));if(!L.busy)add(L.hw?'路線含高速公路，公里不能用。':!L.pts?'需要確認好取餐和送餐兩個地址。':!$('osrm').checked?'要開「自動算機車路線公里」才能判單。':'沒有路線公里。')}
+  if(inc){const d=inc-LAW.base;d<-.05?add('低於每單底線 47.1 元，少 '+(-d).toFixed(1)+' 元。','bad'):add('比每單底線 47.1 元多 '+Math.max(0,d).toFixed(1)+' 元。實際超過 '+Math.floor(inc*60/LAW.hour)+' 分鐘，分鐘底線會高過這筆收入。','small')}
+  return{v,tag}}
 const osrm=async p=>{const c=new AbortController(),t=setTimeout(()=>c.abort(),7000);try{const r=await fetch('https://router.project-osrm.org/route/v1/driving/'+p.map(x=>x.lon.toFixed(5)+','+x.lat.toFixed(5)).join(';')+'?overview=false',{signal:c.signal,referrerPolicy:'no-referrer'}),j=await r.json();if(j.code!=='Ok'||!j.routes?.length||j.waypoints.some(w=>w.distance>150))throw Error();return j.routes[0].legs.map(l=>l.distance/1000)}finally{clearTimeout(t)}};
 const moto=async p=>{const c=new AbortController(),t=setTimeout(()=>c.abort(),7000);try{const r=await fetch('https://valhalla1.openstreetmap.de/route',{method:'POST',body:JSON.stringify({locations:p.map(x=>({lat:+x.lat.toFixed(5),lon:+x.lon.toFixed(5),search_cutoff:150})),costing:'motorcycle',costing_options:{motorcycle:{use_highways:0,use_tolls:0}},units:'kilometers',directions_type:'none'}),signal:c.signal,referrerPolicy:'no-referrer'}),j=await r.json(),T=j.trip;if(!r.ok||!T||T.status!==0||T.legs.length!==p.length-1)throw Error();const g=T.legs.map(l=>l.summary.length);if(!g.every(Number.isFinite))throw Error();return{g,hw:!!T.summary.has_highway}}finally{clearTimeout(t)}};
 const here=()=>new Promise((ok,no)=>navigator.geolocation?navigator.geolocation.getCurrentPosition(p=>ok({lat:p.coords.latitude,lon:p.coords.longitude}),no,{enableHighAccuracy:true,timeout:6000,maximumAge:15000}):no());
-async function route(){const L=last,me=seq;if(!L||!L.pts)return;L.road=null;L.toShop=null;L.note='';L.car=false;
+async function route(){const L=last,me=seq;if(!L||!L.pts)return;L.road=null;L.toShop=null;L.note='';L.car=false;L.hw=false;L.busy=false;
   if(!$('osrm').checked){L.note='';return summary()}
-  L.note='正在算路線…';summary();let pos=null,bad='';
+  L.note='';L.busy=true;summary();let pos=null,bad='';
   if($('gps').checked)try{pos=await here()}catch(e){bad='讀不到你的位置，只算店家到客人。'}
   if(me!==seq)return;
   const P=pos?[pos,...L.pts]:L.pts;let g,car=false,warn='';
-  try{const m=await moto(P);g=m.g;if(m.hw)warn='這條路線含高速公路，機車不能走，公里數不要用。'}
-  catch(e){if(me!==seq)return;car=true;try{g=await osrm(P)}catch(e2){if(me!==seq)return;L.note='路線服務沒有回應，請改按「Google 路線」。';return summary()}warn='機車路線算不出來，以上是汽車路線。'}
-  if(me!==seq)return;if(pos)L.toShop=g.shift();L.road=g.reduce((a,b)=>a+b,0);L.car=car;L.note=[warn,bad].filter(Boolean).join(' ')
+  try{const m=await moto(P);g=m.g;if(m.hw){L.hw=true;warn='這條路線含高速公路，機車不能走，公里數不要用。'}}
+  catch(e){if(me!==seq)return;car=true;try{g=await osrm(P)}catch(e2){if(me!==seq)return;L.note='路線服務沒有回應，請改按「Google 路線」。';L.busy=false;return summary()}warn='機車路線算不出來，以上是汽車路線。'}
+  if(me!==seq)return;if(pos)L.toShop=g.shift();L.road=g.reduce((a,b)=>a+b,0);L.car=car;L.note=[warn,bad].filter(Boolean).join(' ');L.busy=false;
   summary()}
-function summary(){const S=$('sum');S.replaceChildren();if(!last)return;const L=last,inc=num('inc'),km=num('km'),mi=num('min'),W=law(new Date());
+function summary(){const S=$('sum');S.replaceChildren();if(!last)return;const L=last,inc=num('inc'),km=num('km'),mi=num('min'),multi=stacked||L.count>2,V=verdict(L,inc,km,mi);if(V)S.append(V.v);
   if(!L.pts){if(L.count>1)S.append(el('p','有地址還沒確認，所以不算距離。','warn'))}
   else{
-    if(L.road!=null){S.append(el('p','店家到客人 '+L.road.toFixed(1)+' 公里（'+(L.car?'汽車':'機車')+'路線）','big'));
+    if(L.road!=null&&!multi){S.append(el('p','店家到客人 '+L.road.toFixed(1)+' 公里（'+(L.car?'汽車':'機車')+'路線）','big'));
       if(L.toShop!=null)S.append(el('p','你到店家 '+L.toShop.toFixed(1)+' 公里，全程 '+(L.road+L.toShop).toFixed(1)+' 公里。'));
-      if(km&&!stacked){const d=(t,v)=>t+(Math.abs(km-v)<.05?'一樣':(km>v?'多 ':'少 ')+Math.abs(km-v).toFixed(1)+' 公里');
+      if(km){const d=(t,v)=>t+(Math.abs(km-v)<.05?'一樣':(km>v?'多 ':'少 ')+Math.abs(km-v).toFixed(1)+' 公里');
         S.append(el('p','App 寫 '+km+' 公里，比店家到客人'+d('',L.road)+(L.toShop!=null?'，比全程'+d('',L.road+L.toShop):'')+'。'));if(L.toShop==null&&km>L.road+.3)S.append(el('p','多的部分可能是你到店家的路程。','soft'))}}
     if(L.note)S.append(el('p',L.note,'soft'));
     const c=p=>p.lat+','+p.lon,P=L.pts,a=el('a','Google 路線','btn');a.target='_blank';a.rel='noopener';a.href='https://www.google.com/maps/dir/?api=1&travelmode=two-wheeler&origin='+c(P[0])+'&destination='+c(P[P.length-1])+(P.length>2?'&waypoints='+encodeURIComponent(P.slice(1,-1).map(c).join('|')):'');
     const r=el('div',null,'row');r.append(a);S.append(r)}
-  if(stacked)S.append(el('p','夾單：App 只顯示增加的公里和金額，不能跟全程比。','warn'));
-  if(inc&&!stacked){const D=el('details');D.append(el('summary','送完後，查有沒有少給'));const l=el('label','接單到完成幾分鐘'),x=el('input'),q=el('p',null,'warn');x.id='act';x.inputMode='decimal';x.value=act;l.append(x);
-    const chk=()=>{const a=parseFloat(act);if(!(a>0)){q.textContent='';return}const d=due(a,W);q.textContent=(inc<d-.05?'少給約 '+(d-inc).toFixed(1)+' 元。':'沒有少給。')+a+' 分鐘的基本報酬至少 '+d.toFixed(1)+' 元。'};x.oninput=()=>{act=x.value;chk()};if(act)D.open=true;D.append(l,q,el('p','請把「收入」改成明細上的基本報酬再比，小費和獎金不算。','soft'));chk();S.append(D)}
-  const b=el('button','存進暫存','ghost');b.onclick=()=>{const t=Date.now(),a=parseFloat(act);const x=[new Date(t).toLocaleString('zh-TW',{hour12:false}),inc?'收入 '+inc+' 元':'',km?'App '+km+' 公里':'',mi?'App '+mi+' 分鐘':'',L.road!=null?'店家到客人 '+L.road.toFixed(1)+' 公里（'+(L.car?'汽車':'機車')+'）':'',L.toShop!=null?'你到店家 '+L.toShop.toFixed(1)+' 公里':'',a>0?'實際 '+a+' 分鐘，底線 '+due(a,W).toFixed(1)+' 元':'',...L.rows].filter(Boolean).join('\n');ls('recs',JSON.stringify([{t,x},...recs()]));list();b.textContent=recs().some(r=>r.t===t)?'已存':'無法暫存';b.disabled=true};
+  if(inc&&!multi){const D=el('details');D.append(el('summary','送完後，查有沒有少給'));const l=el('label','接單到完成幾分鐘'),x=el('input'),q=el('p',null,'warn');x.id='act';x.inputMode='decimal';x.value=act;l.append(x);
+    const chk=()=>{const a=parseFloat(act);if(!(a>0)){q.textContent='';return}const d=due(a);q.textContent=(inc<d-.05?'低於底線，少 '+(d-inc).toFixed(1)+' 元。':'沒有低於底線，多 '+Math.max(0,inc-d).toFixed(1)+' 元。')+a+' 分鐘的基本報酬至少 '+d.toFixed(1)+' 元。'};x.oninput=()=>{act=x.value;chk()};if(act)D.open=true;D.append(l,q,el('p','請把「收入」改成明細上的基本報酬再比，小費和獎金不算。','soft'));chk();S.append(D)}
+  const b=el('button','存進暫存','ghost');b.onclick=()=>{const t=Date.now(),a=parseFloat(act);const x=[new Date(t).toLocaleString('zh-TW',{hour12:false}),inc?'收入 '+inc+' 元':'',km?'App '+km+' 公里':'',mi?'App '+mi+' 分鐘':'',V&&V.tag?'判單：'+V.tag:'',L.road!=null&&!multi?'店家到客人 '+L.road.toFixed(1)+' 公里（'+(L.car?'汽車':'機車')+'）':'',L.toShop!=null?'你到店家 '+L.toShop.toFixed(1)+' 公里':'',a>0?'實際 '+a+' 分鐘，底線 '+due(a).toFixed(1)+' 元':'',...L.rows].filter(Boolean).join('\n');ls('recs',JSON.stringify([{t,x},...recs()]));list();b.textContent=recs().some(r=>r.t===t)?'已存':'無法暫存';b.disabled=true};
   const r=el('div',null,'row');r.append(b);S.append(r)}
 function fill(o){const n=v=>{const x=parseFloat(v);return x>0?String(x):''};$('q').value=o.addresses.join('\n');$('inc').value=n(o.income);$('km').value=n(o.km);$('min').value=n(o.minutes);stacked=o.stacked;act=''}
 async function run(){const me=++seq,raw=$('q').value;if(/公里|每單收入|夾單/.test(raw)){const o=order(raw);if(!o.addresses.length){$('msg').textContent='文字裡找不到地址，請手動輸入。';$('edit').open=true;return}fill(o)}
