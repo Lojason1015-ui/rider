@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="zh-Hant"><head><meta charset="utf-8"><title>騎士查門牌</title>
+<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><meta name="referrer" content="no-referrer">
+<style>
+:root{--bg:#fff;--ink:#10261d;--soft:#52665d;--plate:#00593b;--line:#b9c9c1;--warn:#a3260f}
+@media(prefers-color-scheme:dark){:root{--bg:#0d1f18;--ink:#eef6f1;--soft:#a9c0b5;--line:#3a5549;--warn:#ffb09e}}
+*{box-sizing:border-box;min-width:0}body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 "PingFang TC",-apple-system,sans-serif;-webkit-text-size-adjust:100%}
+section{padding:14px max(16px,calc(50vw - 340px))}h1{font-size:22px;margin:0}h2{font-size:18px;margin:6px 0}p{margin:6px 0}
+header{background:var(--plate);color:#fff;padding:14px max(16px,calc(50vw - 340px))}
+button,.btn{font:inherit;font-weight:700;min-height:52px;padding:10px 14px;border-radius:8px;border:2px solid var(--plate);background:var(--plate);color:#fff;display:inline-flex;align-items:center;justify-content:center;text-decoration:none;-webkit-appearance:none}
+button:disabled{opacity:.45}.ghost{background:none;color:var(--ink);border-color:var(--line)}:focus-visible{outline:3px solid #f2b705;outline-offset:2px}
+.soft{color:var(--soft);font-size:14px}.warn{color:var(--warn);font-weight:700}.big{font-size:26px;font-weight:900;line-height:1.3}
+.row{display:flex;flex-wrap:wrap;gap:10px;margin-top:10px}.row>*{flex:1 1 130px}
+textarea,input:not([type=checkbox]){display:block;width:100%;min-height:46px;font:inherit;padding:8px 10px;border:2px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);-webkit-appearance:none}textarea{min-height:92px}
+.nums{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:10px}label{font-size:14px;font-weight:700}
+.tick{display:flex;align-items:center;gap:10px;min-height:44px;font-size:16px;font-weight:400}.tick input{width:24px;height:24px;flex:none;accent-color:var(--plate)}
+.item{border-top:2px solid var(--line);padding:10px 0}.plate{background:var(--plate);color:#fff;border-radius:10px;padding:16px;margin:8px 0;box-shadow:inset 0 0 0 3px var(--plate),inset 0 0 0 5px #fff}
+.plate b{display:block;font-size:28px;line-height:1.25;font-weight:900}.plate .btn{background:#fff;color:#00593b;border-color:#fff}.plate .bad{background:#fff;color:#a3260f;font-weight:700;padding:6px 10px;border-radius:6px}
+details{border-top:2px solid var(--line);padding:8px 0}summary{min-height:44px;padding-top:8px;font-weight:700}.rec{border-top:1px solid var(--line);padding:10px 0;white-space:pre-line}
+</style></head><body>
+<header><h1>騎士查門牌</h1></header>
+<section><div class="row"><button id="paste">貼上並查詢</button><button id="clear" class="ghost">清除</button></div>
+<p id="msg" class="soft" role="status">請停車後再操作。</p></section>
+<section id="out" style="padding-top:0"></section>
+<section id="sum" style="padding-top:0" aria-live="polite"></section>
+<section><details id="edit" open><summary>地址與訂單數字</summary>
+<label for="q">第一行取餐，之後送餐</label><textarea id="q" placeholder="也可以整段貼上截圖文字"></textarea>
+<div class="nums"><label>收入<input id="inc" inputmode="decimal"></label><label>App 公里<input id="km" inputmode="decimal"></label><label>App 分鐘<input id="min" inputmode="decimal"></label></div>
+<div class="row"><button id="go">查詢</button></div></details>
+<details><summary>設定</summary>
+<label class="tick"><input type="checkbox" id="osrm">自動算路線公里</label><p class="soft">會把取餐和送餐的座標傳給 OSRM 公開伺服器，不傳地址文字。</p>
+<label class="tick"><input type="checkbox" id="gps">把我現在的位置到店家也算進去</label><p class="soft">會多傳你的位置給 OSRM。</p></details>
+<details><summary>暫存紀錄</summary><p class="soft">只存在這台手機，超過 24 小時會在下次開啟時刪除。</p><div id="recs"></div>
+<div class="row"><button id="copy" class="ghost">複製全部</button><button id="wipe" class="ghost">清空</button></div></details>
+<p class="soft">門牌點位：臺中市政府 115 年 11 月 GIS 門牌。點位不一定是大門，請看現場門牌。路線：OSRM，地圖資料 © OpenStreetMap 貢獻者，以汽車計算。</p></section>
+<script>
+/*CORE*/
+const ZIP={400:'中區',401:'東區',402:'南區',403:'西區',404:'北區',406:'北屯區',407:'西屯區',408:'南屯區',411:'太平區',412:'大里區',413:'霧峰區',414:'烏日區',420:'豐原區',421:'后里區',422:'石岡區',423:'東勢區',424:'和平區',426:'新社區',427:'潭子區',428:'大雅區',429:'神岡區',432:'大肚區',433:'沙鹿區',434:'龍井區',435:'梧棲區',436:'清水區',437:'大甲區',438:'外埔區',439:'大安區'};
+const CODE={};'中區 東區 南區 西區 北區 西屯區 南屯區 北屯區 豐原區 東勢區 大甲區 清水區 沙鹿區 梧棲區 后里區 神岡區 潭子區 大雅區 新社區 石岡區 外埔區 大安區 烏日區 大肚區 龍井區 霧峰區 太平區 大里區 和平區'.split(' ').forEach((d,i)=>CODE[6600000+(i+1)*100]=d);
+const DRE=new RegExp(Object.values(ZIP).sort((a,b)=>b.length-a.length).join('|'));
+const D='〇一二三四五六七八九';
+function cn(s){if(!/[十百]/.test(s))return [...s].map(c=>D.indexOf(c)).join('');let t=0,n=0;for(const c of s){if(c==='百'){t+=(n||1)*100;n=0}else if(c==='十'){t+=(n||1)*10;n=0}else n=D.indexOf(c)}return String(t+n)}
+function norm(s){return String(s||'').normalize('NFKC').replace(/臺/g,'台').replace(/[‐‑‒–—−]/g,'-').replace(/[\s"]/g,'').replace(/(\d)-(?=\d)/g,'$1之').replace(/[〇一二三四五六七八九十百]+(?=街|路|段|巷|弄|號)/g,cn)}
+const EN={'taiwan':'台灣大道','xitun':'西屯路','wenxin':'文心路','henan':'河南路','dadun':'大墩路','taiyuan':'太原路','chongde':'崇德路','gongyi':'公益路','beitun':'北屯路'};
+function english(s){
+  if(/[\u4e00-\u9fff](路|街|道)/.test(s))return s;
+  const r=s.match(/([A-Za-z]+)\s*(?:Rd|Road|Blvd|Boulevard)\b\.?/i);if(!r)return s;
+  const name=EN[r[1].toLowerCase()];if(!name)return null;
+  const g=x=>(s.match(x)||[])[1];
+  const n=g(/No\.?\s*(\d+(?:-\d+)?)/i)||g(/^\s*(\d+(?:-\d+)?)\s*號?\s*,/)||g(/(?:Rd|Road|Blvd|Boulevard)\.?\s*,?\s*(\d+(?:-\d+)?)/i);
+  if(!n)return null;
+  const sec=g(/Sec(?:tion|\.)?\s*(\d+)/i),la=g(/Lane\s*(\d+)/i),al=g(/(?:Alley|Aly\.?)\s*(\d+)/i),z=g(/,\s*(4\d\d)\d{0,3}\b/);
+  return (z||'')+'台中市'+name+(sec?sec+'段':'')+(la?la+'巷':'')+(al?al+'弄':'')+n+'號';
+}
+const ARE=/^(.+?)(?:(\d+(?:之\d+)?)巷)?(?:(\d+(?:之\d+)?)弄)?(臨|附)?(\d+(?:之\d+)*[A-Z]?)(?:號(?:之(\d+)(?![\d樓]))?(.*))?$/;
+function split(s){const m=s.match(ARE);return m&&{road:m[1],lane:m[2]||'',alley:m[3]||'',num:(m[4]||'')+m[5]+(m[6]?'之'+m[6]:''),unit:m[7]||''}}
+function parse(raw){
+  let s=String(raw).normalize('NFKC').replace(/\([^)]*\)/g,'').replace(/樓層.*$/,'');
+  s=english(s);if(s===null)return{err:'英文地址無法確實轉成中文路名，請改貼中文地址。'};
+  let dist='';
+  s=s.replace(/臺/g,'台').replace(/(^|,)\s*(4\d\d)\d{0,3}\s*(?=,|$|台中|[\u4e00-\u9fff]{1,2}區)/g,(m,a,z)=>{if(ZIP[z]){dist=ZIP[z];return a}return m});
+  s=norm(s).replace(/TaichungCity|Taiwan/gi,'').replace(/台中市/g,'').replace(/,/g,'');
+  const d=s.match(DRE);if(d){
+    if(dist&&dist!==d[0])return{err:'郵遞區號是'+dist+'，地址寫'+d[0]+'，兩者不一致，請先確認。'};
+    dist=d[0];s=s.replace(d[0],'')}
+  s=s.replace(/^[\u4e00-\u9fff]{1,3}里(?!路|街)(\d+鄰)?(?=.)/,'').replace(/^\d+鄰/,'');
+  const m=split(s);if(!m)return{err:'看不出完整的路名和門牌號碼，請檢查地址。'};
+  return{dist,...m};
+}
+const door=a=>a.road+'|'+a.lane+'|'+a.alley+'|'+a.num;
+const show=a=>(a.dist||'')+a.road+(a.lane?a.lane+'巷':'')+(a.alley?a.alley+'弄':'')+a.num+'號';
+function shard(r){let h=0;for(const c of r)h=(h*31+c.codePointAt(0))>>>0;return h%40}
+function lookup(data,q){return(data[q.road]||[]).map(l=>{const v=l.split('|');return{a:{dist:v[0],road:q.road,lane:v[1],alley:v[2],num:v[3]},lat:+v[4],lon:+v[5],n:+v[6],gone:v[7]==='1',area:v[8]||''}}).filter(x=>door(x.a)===door(q)&&(!q.dist||q.dist===x.a.dist))}
+function order(t){t=t.normalize('NFKC');const i=t.search(/每單收入|夾單訂單/);if(i>=0)t=t.slice(i);
+  const g=r=>(t.match(r)||[])[1]||'';
+  return{income:g(/(\d+(?:\.\d+)?)\s*\$/)||g(/\$\s*(\d+(?:\.\d+)?)/),km:g(/(\d+(?:\.\d+)?)\s*公里/),minutes:g(/(\d+)\s*分鐘/),stacked:/夾單/.test(t),
+    addresses:t.split('\n').map(s=>s.trim()).filter(s=>/\d/.test(s)&&!/^樓層|公里|分鐘|\$/.test(s)&&(/[路街道巷村]/.test(s)||/\b(Rd|Road|Blvd|St|Street|Lane)\b/i.test(s))&&(!parse(s).err||/[A-Za-z]{3}/.test(s)))}}
+function dist(a,b){return Math.hypot((a.lat-b.lat)*110.77,(a.lon-b.lon)*101.6)}
+function law(d){const y=new Date(d.getTime()+288e5).getUTCFullYear();return y>=2027?{y,hour:205*1.25,base:47.1}:{y,hour:245,base:45}}
+function due(min,L){return Math.max(L.base,Math.round(min*L.hour/60*100)/100)}
+function grade(o){const p=o.inc/o.min,k=o.km?o.inc/o.km:0;
+  if(o.inc<due(o.min,o.law)-2.2)return['低於法定底線','照 App 時間，至少要 '+due(o.min,o.law).toFixed(1)+' 元。'];
+  if(p>=o.fat&&!o.bad&&!o.far)return['肥單','每分鐘達到你的肥單門檻。'];
+  if(o.bad)return['垃圾單','你標記了出餐慢、難停車或難上樓。'];
+  if(o.far)return['功德單','你標記了送到偏遠、要空車回來。'];
+  if(k&&k<o.perkm)return['功德單','每公里低於 '+o.perkm+' 元，路遠錢少。'];
+  return['普通單','錢在底線以上，但沒到肥單。']}
+/*END*/
+{
+const $=i=>document.getElementById(i),el=(t,x,c)=>{const e=document.createElement(t);if(x!=null)e.textContent=x;if(c)e.className=c;return e};
+const cache={},load=k=>cache[k]??=fetch('d'+k+'.json').then(r=>{if(!r.ok)throw Error('門牌資料讀取失敗');return r.json()}).catch(e=>{delete cache[k];throw e});
+function draw(lines,qs,res){$('out').replaceChildren(...lines.map((l,i)=>{const q=qs[i],d=el('div',null,'item');d.append(el('p',l,'soft'));
+  if(q.err){d.append(el('p',q.err,'warn'));return d}
+  const g=res[i];
+  if(!g.length){d.append(el('h2','查無此門牌'),el('p','判讀為：'+show(q)),el('p',g.road?'資料裡有這條路，但沒有完全相符的巷弄號或行政區。請跟客人確認。':'資料裡沒有「'+q.road+'」，請檢查路名和段。','warn'));return d}
+  const ds=new Set(g.map(x=>x.a.dist));
+  if(ds.size>1)d.append(el('p','不同行政區有相同地址，請先確認是哪一區。','warn'));else if(g.length>1)d.append(el('p','同一門牌有 '+g.length+' 個不同點位，可能有多個出入口或棟別，請到現場確認。','warn'));
+  for(const x of g){const p=el('div',null,'plate');p.append(el('b',show(x.a)),el('p',x.lat.toFixed(6)+', '+x.lon.toFixed(6)+(x.n>1?'（同點 '+x.n+' 筆門牌，多為樓層戶別）':'')));
+    if(x.area)p.append(el('p','地區：'+x.area));if(x.gone)p.append(el('p','市府資料註記建物已拆除。','bad'));
+    const r=el('div',null,'row'),a=(t,u)=>{const e=el('a',t,'btn');e.href=u;e.target='_blank';e.rel='noopener';return e},c=x.lat+','+x.lon;
+    r.append(a('導航到市府點位','https://www.google.com/maps/dir/?api=1&destination='+encodeURIComponent(c)),a('比對 Google 地址','https://www.google.com/maps/search/?api=1&query='+encodeURIComponent('台中市'+show(x.a))));p.append(r);d.append(p)}
+  if(q.unit)d.append(el('p','樓層或戶別：'+q.unit));return d}))}
+let last=null,stacked=false,act='',seq=0;
+const num=i=>{const v=parseFloat($(i).value);return v>0?v:0},ls=(k,v)=>{try{if(v===undefined)return localStorage.getItem(k);localStorage.setItem(k,v)}catch(e){}return null};
+const recs=()=>{try{return JSON.parse(ls('recs')||'[]').filter(r=>Date.now()-r.t<864e5)}catch(e){return[]}};
+function list(){const a=recs();ls('recs',JSON.stringify(a));$('recs').replaceChildren(...(a.length?a.map(r=>el('div',r.x,'rec')):[el('p','還沒有紀錄。')]))}
+$('osrm').checked=ls('osrm')!=='0';$('gps').checked=ls('gps')==='1';for(const k of['osrm','gps'])$(k).onchange=()=>{ls(k,$(k).checked?'1':'0');if(last)route()};
+const osrm=async p=>{const c=new AbortController(),t=setTimeout(()=>c.abort(),7000);try{const r=await fetch('https://router.project-osrm.org/route/v1/driving/'+p.map(x=>x.lon.toFixed(5)+','+x.lat.toFixed(5)).join(';')+'?overview=false',{signal:c.signal,referrerPolicy:'no-referrer'}),j=await r.json();if(j.code!=='Ok'||!j.routes?.length||j.waypoints.some(w=>w.distance>150))throw Error();return j.routes[0].legs.map(l=>l.distance/1000)}finally{clearTimeout(t)}};
+const here=()=>new Promise((ok,no)=>navigator.geolocation?navigator.geolocation.getCurrentPosition(p=>ok({lat:p.coords.latitude,lon:p.coords.longitude}),no,{enableHighAccuracy:true,timeout:6000,maximumAge:15000}):no());
+async function route(){const L=last,me=seq;if(!L||!L.pts)return;L.road=null;L.toShop=null;L.note='';
+  if(!$('osrm').checked){L.note='';return summary()}
+  L.note='正在算路線…';summary();let pos=null,bad='';
+  if($('gps').checked)try{pos=await here()}catch(e){bad='讀不到你的位置，只算店家到客人。'}
+  if(me!==seq)return;
+  try{const g=await osrm(pos?[pos,...L.pts]:L.pts);if(me!==seq)return;if(pos)L.toShop=g.shift();L.road=g.reduce((a,b)=>a+b,0);L.note=bad}catch(e){if(me!==seq)return;L.note='路線服務沒有回應，請改按「Google 路線」。'}
+  summary()}
+function summary(){const S=$('sum');S.replaceChildren();if(!last)return;const L=last,inc=num('inc'),km=num('km'),mi=num('min'),W=law(new Date());
+  if(!L.pts){if(L.count>1)S.append(el('p','有地址還沒確認，所以不算距離。','warn'))}
+  else{
+    if(L.road!=null){S.append(el('p','店家到客人 '+L.road.toFixed(1)+' 公里','big'));
+      if(L.toShop!=null)S.append(el('p','你到店家 '+L.toShop.toFixed(1)+' 公里，全程 '+(L.road+L.toShop).toFixed(1)+' 公里。'));
+      if(km&&!stacked){const d=(t,v)=>t+(Math.abs(km-v)<.05?'一樣':(km>v?'多 ':'少 ')+Math.abs(km-v).toFixed(1)+' 公里');
+        S.append(el('p','App 寫 '+km+' 公里，比店家到客人'+d('',L.road)+(L.toShop!=null?'，比全程'+d('',L.road+L.toShop):'')+'。'));if(L.toShop==null&&km>L.road+.3)S.append(el('p','多的部分可能是你到店家的路程。','soft'))}}
+    if(L.note)S.append(el('p',L.note,'soft'));
+    const c=p=>p.lat+','+p.lon,P=L.pts,a=el('a','Google 路線','btn');a.target='_blank';a.rel='noopener';a.href='https://www.google.com/maps/dir/?api=1&travelmode=driving&origin='+c(P[0])+'&destination='+c(P[P.length-1])+(P.length>2?'&waypoints='+encodeURIComponent(P.slice(1,-1).map(c).join('|')):'');
+    const r=el('div',null,'row');r.append(a);S.append(r)}
+  if(stacked)S.append(el('p','夾單：App 只顯示增加的公里和金額，不能跟全程比。','warn'));
+  if(inc&&!stacked){const D=el('details');D.append(el('summary','送完後，查有沒有少給'));const l=el('label','接單到完成幾分鐘'),x=el('input'),q=el('p',null,'warn');x.id='act';x.inputMode='decimal';x.value=act;l.append(x);
+    const chk=()=>{const a=parseFloat(act);if(!(a>0)){q.textContent='';return}const d=due(a,W);q.textContent=(inc<d-.05?'少給約 '+(d-inc).toFixed(1)+' 元。':'沒有少給。')+a+' 分鐘的基本報酬至少 '+d.toFixed(1)+' 元。'};x.oninput=()=>{act=x.value;chk()};if(act)D.open=true;D.append(l,q,el('p','請把「收入」改成明細上的基本報酬再比，小費和獎金不算。','soft'));chk();S.append(D)}
+  const b=el('button','存進暫存','ghost');b.onclick=()=>{const t=Date.now(),a=parseFloat(act);const x=[new Date(t).toLocaleString('zh-TW',{hour12:false}),inc?'收入 '+inc+' 元':'',km?'App '+km+' 公里':'',mi?'App '+mi+' 分鐘':'',L.road!=null?'店家到客人 '+L.road.toFixed(1)+' 公里':'',L.toShop!=null?'你到店家 '+L.toShop.toFixed(1)+' 公里':'',a>0?'實際 '+a+' 分鐘，底線 '+due(a,W).toFixed(1)+' 元':'',...L.rows].filter(Boolean).join('\n');ls('recs',JSON.stringify([{t,x},...recs()]));list();b.textContent=recs().some(r=>r.t===t)?'已存':'無法暫存';b.disabled=true};
+  const r=el('div',null,'row');r.append(b);S.append(r)}
+function fill(o){const n=v=>{const x=parseFloat(v);return x>0?String(x):''};$('q').value=o.addresses.join('\n');$('inc').value=n(o.income);$('km').value=n(o.km);$('min').value=n(o.minutes);stacked=o.stacked;act=''}
+async function run(){const me=++seq,raw=$('q').value;if(/公里|每單收入|夾單/.test(raw)){const o=order(raw);if(!o.addresses.length){$('msg').textContent='文字裡找不到地址，請手動輸入。';$('edit').open=true;return}fill(o)}
+  const lines=$('q').value.split('\n').map(s=>s.trim()).filter(s=>s&&!/^樓層/.test(s));if(!lines.length)return;$('msg').textContent='查詢中…';last=null;$('sum').replaceChildren();
+  try{const qs=lines.map(parse),res=await Promise.all(qs.map(async q=>{if(q.err)return[];const d=await load(shard(q.road)),g=lookup(d,q);g.road=Object.hasOwn(d,q.road);return g}));if(me!==seq)return;draw(lines,qs,res);
+    const ok=res.length>1&&res.every(g=>g.length===1);last={count:res.length,pts:ok?res.map(g=>g[0]):null,rows:lines.map((l,i)=>(i?'送：':'取：')+(res[i].length===1?show(res[i][0].a)+' ('+res[i][0].lat.toFixed(6)+', '+res[i][0].lon.toFixed(6)+')':l+(res[i].length?'（多個點位，未確認）':'（查無門牌）')))};
+    $('msg').textContent='請核對號碼跟訂單一樣。';$('edit').open=!ok;summary();route()}catch(x){if(me===seq)$('msg').textContent='查詢失敗，請檢查網路。'+x.message}}
+$('go').onclick=run;for(const i of['inc','km','min'])$(i).oninput=summary;
+$('paste').onclick=async()=>{let t='';try{t=await navigator.clipboard.readText()}catch(e){}if(!t.trim()){$('msg').textContent='讀不到剪貼簿，請長按下面的框貼上。';$('edit').open=true;return}$('q').value=t;stacked=false;act='';for(const i of['inc','km','min'])$(i).value='';run()};
+$('clear').onclick=()=>{seq++;for(const i of['q','inc','km','min'])$(i).value='';stacked=false;act='';last=null;$('sum').replaceChildren();$('out').replaceChildren();$('msg').textContent='請停車後再操作。';$('edit').open=true};
+$('copy').onclick=async()=>{try{await navigator.clipboard.writeText(recs().map(r=>r.x).join('\n\n'));$('copy').textContent='已複製'}catch(e){$('copy').textContent='請長按文字複製'}};$('wipe').onclick=()=>{ls('recs','[]');list()};list();
+function fromHash(){if(!location.hash.startsWith('#t='))return;let t='';try{t=decodeURIComponent(location.hash.slice(3).replace(/\+/g,' '))}catch(e){}history.replaceState(null,'',location.pathname);if(t){$('clear').onclick();$('q').value=t;run()}}
+addEventListener('hashchange',fromHash);fromHash();
+}
+</script></body></html>
