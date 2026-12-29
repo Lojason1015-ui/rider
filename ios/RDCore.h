@@ -15,6 +15,7 @@ extern const double RDBase, RDHour;
 NSData *RDValhallaBody(NSArray *points);         // points: @{lat,lon}
 NSDictionary *RDValhallaParse(NSData *d, NSUInteger points); // @{legs,hw}；不合格回 nil
 NSString *RDOSRMURL(NSArray *points);
+double RDOSRMSeconds(NSData *d); // 整條路線秒數，沒有回 0
 NSArray *RDOSRMParse(NSData *d, NSUInteger points);
 NSString *RDNavURL(NSString *destination);       // Google Maps 機車導航
 NSString *RDEncode(NSString *s);                 // 網址用百分比編碼（中文也編）

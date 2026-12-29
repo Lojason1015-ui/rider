@@ -1,4 +1,6 @@
 #import "../RDCore.h"
+#import "../RDUber.h"
+#import "../uber/UPParse.h"
 static int n, bad;
 #define CHECK(x) do{ n++; if(!(x)){ bad++; printf("FAIL line %d: %s\n", __LINE__, #x); } }while(0)
 static NSString *s(NSDictionary *d, NSString *k){ return [d objectForKey:k]; }
@@ -64,6 +66,39 @@ int main(void){ @autoreleasepool { // 地址全是假的
     CHECK(RDVerdict([NSDictionary dictionary])==nil);
     CHECK([RDAfter(40,5) hasPrefix:@"低於底線，少 7.1 元"]);
     CHECK([RDSearchURL(@"台中 1號") isEqualToString:@"https://www.google.com/maps/search/?api=1&query=%E5%8F%B0%E4%B8%AD%201%E8%99%9F"]);
+    { // Uber（1.1.0，地址全是假的）
+        NSString *card=@"外送\n獨享\n$85\n包含基本報酬加成 $23.00\n總計 17 分鐘 (4.0 公里)\n測試超市\n406台灣臺中市北屯區測試八\n路一段168號\n接受";
+        CHECK(RDIsUber(card)); CHECK(!RDIsUber(@"每單收入\n80 $\n接受訂單")); CHECK(!RDIsUber(@"接受訂單\n3.2 公里"));
+        NSDictionary *u=RDUberRead(card);
+        CHECK([s(u,@"amt") isEqualToString:@"85"] && [s(u,@"bonus") isEqualToString:@"23"] && [s(u,@"min") isEqualToString:@"17"] && [s(u,@"km") isEqualToString:@"4"]);
+        CHECK([s(u,@"shop") isEqualToString:@"測試超市"] && [s(u,@"to") isEqualToString:@"臺中市北屯區測試八路一段168號"]);
+        CHECK(![s(RDParse(s(u,@"to")),@"num") isEqualToString:@""]);
+        u=RDUberRead(@"新增外送訂單\n+ $127\n+ 15 分鐘 (+ 2.0 公里) 總計\n接受");
+        CHECK([[u objectForKey:@"addon"] boolValue] && [s(u,@"min") isEqualToString:@"15"] && [s(u,@"to") isEqualToString:@""] && [s(u,@"bonus") isEqualToString:@""]);
+        NSMutableDictionary *v=[NSMutableDictionary dictionaryWithObjectsAndKeys:@85,@"amt",@23,@"bonus",@17,@"min",@4,@"km",@1798732800,@"epoch",nil];
+        // 卡片：85×60÷(17×1.25+8)=174 → 熊貓可跑 260 不接；只跑 Uber 200 灰區
+        CHECK([s(RDUberVerdict(v),@"tag") isEqualToString:@"不接"]);
+        [v setObject:@1 forKey:@"mode"]; CHECK([s(RDUberVerdict(v),@"tag") isEqualToString:@"灰區"]);
+        // 路線：4 公里 9 分 → 85×60÷(9+6+8)=221.7
+        [v setObject:@4 forKey:@"routeKm"]; [v setObject:@9 forKey:@"routeMin"]; [v setObject:[NSNumber numberWithBool:YES] forKey:@"pickup"]; [v setObject:[NSNumber numberWithBool:YES] forKey:@"autoRoute"];
+        CHECK([s(RDUberVerdict(v),@"tag") isEqualToString:@"接"]);
+        [v setObject:@0 forKey:@"mode"]; CHECK([s(RDUberVerdict(v),@"tag") isEqualToString:@"灰區"]);
+        [v setObject:@220 forKey:@"panda"]; CHECK([s(RDUberVerdict(v),@"tag") isEqualToString:@"接"]);
+        [v setObject:@12 forKey:@"gap"]; CHECK([s(RDUberVerdict(v),@"tag") isEqualToString:@"灰區"]);
+        [v setObject:[NSNumber numberWithBool:YES] forKey:@"hw"]; CHECK([s(RDUberVerdict(v),@"tag") isEqualToString:@"不接"]);
+        // 加單只算增加量、空窗 0：127×60÷(15×1.25)=406
+        v=[NSMutableDictionary dictionaryWithObjectsAndKeys:@127,@"amt",@15,@"min",@2,@"km",[NSNumber numberWithBool:YES],@"addon",@5,@"routeKm",@5,@"routeMin",@1798732800,@"epoch",nil];
+        CHECK([s(RDUberVerdict(v),@"tag") isEqualToString:@"接"]);
+        CHECK(RDUberVerdict(@{})==nil);
+        CHECK([RDUberAfter(1798732800,40,5) hasPrefix:@"低於底線，少 8.0 元"]);
+        CHECK([RDUberAfter(1798732799,62,20) hasPrefix:@"低於底線，少 19.7 元"]);
+        CHECK([RDUberAfter(1798732800,62,10) hasPrefix:@"沒有低於底線，多 14.0 元"]);
+        NSDictionary *p=RDParams(UPAppURL(UPParse(card),UPRouteInfo(card)));
+        CHECK([s(p,@"src") isEqualToString:@"uber"] && [s(p,@"income") isEqualToString:@"85"] && [s(p,@"bonus") isEqualToString:@"23"]);
+        CHECK([s(p,@"shop") isEqualToString:@"測試超市"] && [[[p objectForKey:@"to"] lastObject] isEqualToString:@"臺中市北屯區測試八路一段168號"]);
+        CHECK([[RDValhallaParse(data(@"{\"trip\":{\"status\":0,\"legs\":[{\"summary\":{\"length\":3,\"time\":540}}]}}"),2) objectForKey:@"sec"] count]==1);
+        CHECK(RDOSRMSeconds(data(@"{\"routes\":[{\"duration\":300}]}"))==300);
+    }
 #ifdef __APPLE__
     { // PandaJudge 3.0.48 實際產出的網址：蘋果的 NSURL 要收得下，App 要讀得回來（GNUstep 不支援，只在 macOS 驗）
         NSURL *link=[NSURL URLWithString:@"rider://q?amt=102.09&km=7.1&min=25&from=%E6%B8%AC%E8%A9%A6%E8%A1%97%201%E8%99%9F%26&to=%E7%AF%84%E4%BE%8B%E8%A1%975%E8%99%9F"];

@@ -191,7 +191,8 @@ NSDictionary *RDParams(NSString *url){
     if(![[url lowercaseString] hasPrefix:@"rider:"]) return nil;
     NSRange q=[url rangeOfCharacterFromSet:[NSCharacterSet characterSetWithCharactersInString:@"?#"]];
     if(q.location==NSNotFound) return nil;
-    NSString *amt=@"", *km=@"", *min=@"", *from=@""; NSMutableArray *to=[NSMutableArray array]; BOOL stk=NO, any=NO;
+    NSString *amt=@"", *km=@"", *min=@"", *from=@""; NSMutableArray *to=[NSMutableArray array]; BOOL stk=NO, dbl=NO, any=NO;
+    NSString *src=@"", *bonus=@"", *shop=@"";
     for(NSString *pair in [[url substringFromIndex:q.location+1] componentsSeparatedByString:@"&"]){
         NSRange e=[pair rangeOfString:@"="];
         if(e.location==NSNotFound) continue;
@@ -203,11 +204,15 @@ NSDictionary *RDParams(NSString *url){
         else if([k isEqualToString:@"min"]){ min=number(v); any=YES; }
         else if([k isEqualToString:@"from"]){ from=oneLine(v); any=YES; }
         else if([k isEqualToString:@"to"]){ NSString *a=oneLine(v); if([a length]) [to addObject:a]; any=YES; }
+        else if([k isEqualToString:@"src"]){ src=v; }
+        else if([k isEqualToString:@"bonus"]){ bonus=number(v); }
+        else if([k isEqualToString:@"shop"]){ shop=oneLine(v); }
+        else if([k isEqualToString:@"dbl"]){ dbl=[v isEqualToString:@"1"]; }
         else if([k isEqualToString:@"stk"]){ stk=[v isEqualToString:@"1"]; any=YES; }
     }
     if(!any) return nil;
     return [NSDictionary dictionaryWithObjectsAndKeys:amt,@"income",km,@"km",min,@"minutes",from,@"from",to,@"to",
-            [NSNumber numberWithBool:stk],@"stacked",nil];
+            [NSNumber numberWithBool:stk],@"stacked",src,@"src",bonus,@"bonus",shop,@"shop",[NSNumber numberWithBool:dbl],@"dbl",nil];
 }
 double RDDue(double minutes){ return MAX(RDBase, round(minutes*RDHour/60*100)/100); }
 NSDictionary *RDGrade(double inc, double km, double big, double mid){
@@ -234,14 +239,17 @@ static id key(id o, NSString *k){ return [o isKindOfClass:[NSDictionary class]] 
 NSDictionary *RDValhallaParse(NSData *d, NSUInteger points){
     id trip=key(json(d),@"trip"), status=key(trip,@"status"), legs=key(trip,@"legs");
     if(![status isKindOfClass:[NSNumber class]] || [status intValue]!=0 || ![legs isKindOfClass:[NSArray class]] || [legs count]!=points-1) return nil;
-    NSMutableArray *km=[NSMutableArray array];
+    NSMutableArray *km=[NSMutableArray array], *sec=[NSMutableArray array];
     for(id l in legs){
+        id t=key(key(l,@"summary"),@"time");
+        if([t isKindOfClass:[NSNumber class]]) [sec addObject:t];
         id len=key(key(l,@"summary"),@"length");
         if(![len isKindOfClass:[NSNumber class]]) return nil;
         [km addObject:len];
     }
     return [NSDictionary dictionaryWithObjectsAndKeys:km,@"legs",
-            [NSNumber numberWithBool:[key(key(trip,@"summary"),@"has_highway") boolValue]],@"hw",nil];
+            [NSNumber numberWithBool:[key(key(trip,@"summary"),@"has_highway") boolValue]],@"hw",
+            [sec count]==[km count] ? sec : [NSArray array],@"sec",nil];
 }
 NSString *RDOSRMURL(NSArray *points){
     NSMutableArray *a=[NSMutableArray array];
@@ -262,6 +270,11 @@ NSArray *RDOSRMParse(NSData *d, NSUInteger points){
         [km addObject:[NSNumber numberWithDouble:[m doubleValue]/1000]];
     }
     return km;
+}
+double RDOSRMSeconds(NSData *d){
+    id routes=key(json(d),@"routes");
+    if(![routes isKindOfClass:[NSArray class]] || ![routes count]) return 0;
+    return [key([routes objectAtIndex:0],@"duration") doubleValue];
 }
 NSString *RDEncode(NSString *s){
     static NSCharacterSet *ok;   // 只放 ASCII：系統的 alphanumeric 集合會把中文當字母放過

@@ -1,0 +1,149 @@
+#import "UPCore.h"
+#include <math.h>
+
+static double clamp(double v, double lo, double hi){ return MIN(MAX(v, lo), hi); }
+UPSettings UPDefaults(void){
+    UPSettings s = { UPModePanda, UPDefaultPanda, UPDefaultUber, UPDefaultGap };
+    return s;
+}
+UPSettings UPClamp(UPSettings s){
+    s.mode = s.mode == UPModeUber ? UPModeUber : UPModePanda;
+    s.panda = clamp(s.panda, UPMinSetting, UPMaxSetting);
+    s.uber = clamp(s.uber, UPMinSetting, UPMaxSetting);
+    s.gap = clamp(s.gap, 0, UPMaxGap);
+    return s;
+}
+UPSettings UPBump(UPSettings s, double dThreshold, double dGap){
+    if (s.mode == UPModeUber) s.uber += dThreshold; else s.panda += dThreshold;
+    s.gap += dGap;
+    return UPClamp(s);
+}
+const char *UPModeName(int mode){ return mode == UPModeUber ? "只跑Uber" : "熊貓可跑"; }
+double UPRate(double amount, double minutes, double gap){
+    return (amount < 0 || minutes <= 0) ? -1 : amount * 60.0 / (minutes * 1.25 + gap);
+}
+double UPThreshold(UPSettings s, int w){
+    if (s.mode != UPModeUber) return s.panda;
+    return s.uber - MIN(MAX(w, 0), UPUberDrop);
+}
+BOOL UPShortPass(NSTimeInterval epoch, double amount, double minutes, double km, BOOL addon){
+    BOOL y2027 = epoch >= 1798732800;
+    return !addon && amount >= (y2027 ? 48 : 45) && minutes > 0 && minutes <= 8 && km >= 0 && km <= (y2027 ? 2.6 : 2.5);
+}
+int UPType(BOOL addon, BOOL dbl){ return addon ? UPTypeAddon : dbl ? UPTypeDouble : UPTypeNormal; }
+NSString *UPTypeName(int type){ return type == UPTypeAddon ? @"加單" : type == UPTypeDouble ? @"雙單合計" : @"一般"; }
+NSString *UPTypeLabel(int type){ return type == UPTypeAddon ? @"加單・空窗0" : type == UPTypeDouble ? @"雙單合計・空窗一次" : @"一般單"; }
+UPJudge UPDecide(NSTimeInterval epoch, UPSettings s, double amount, double minutes, double km, int type, double waitSeconds){
+    UPJudge j;
+    BOOL addon = type == UPTypeAddon;
+    j.type = type;
+    j.wait = waitSeconds > 0 ? (int)(waitSeconds / 60) : 0; // 整分鐘，和畫面顯示一致
+    j.rawWait = MAX(waitSeconds, 0) / 60.0;
+    j.threshold = UPThreshold(s, addon ? 0 : j.wait);
+    j.gap = addon ? 0 : s.gap; // 加單是在服務中接的，沒有另一段空窗
+    j.rate = UPRate(amount, minutes, j.gap);
+    j.verdict = j.rate < 0 ? UPUnknown
+        : j.rate >= j.threshold - 1e-9 ? UPTake
+        : j.rate >= j.threshold * UPGreyRatio - 1e-9 ? UPGrey : UPSkip;
+    // 直通只把「灰區以上」判接，紅區不救
+    j.shortPass = (j.verdict == UPTake || j.verdict == UPGrey) && UPShortPass(epoch, amount, minutes, km, addon);
+    if (j.shortPass) j.verdict = UPTake;
+    return j;
+}
+BOOL UPSwitchHint(UPSettings s, UPJudge j){ return s.mode == UPModePanda && j.type != UPTypeAddon && j.wait >= 10; }
+NSString *UPVerdictName(UPVerdict v){
+    return v == UPTake ? @"接" : v == UPGrey ? @"灰區" : v == UPSkip ? @"不接" : @"讀不全";
+}
+int UPHotZone(void){ return -1; }
+void UPFloor(NSTimeInterval epoch, double *perTrip, double *perHour){
+    BOOL y2027 = epoch >= 1798732800;
+    *perTrip = y2027 ? 48 : 45;
+    *perHour = y2027 ? 256.25 : 245;
+}
+NSString *UPFloorWarning(NSTimeInterval epoch, double amount, double bonus, double minutes, int type){
+    if (type != UPTypeNormal || amount < 0) return nil;
+    double trip, hour, base = amount - MAX(bonus, 0);
+    UPFloor(epoch, &trip, &hour);
+    if (base < trip - .05) return [NSString stringWithFormat:@"基本報酬 %.12g 低於每趟底線 %.0f", base, trip];
+    double due = minutes > 0 ? minutes * hour / 60 : 0;
+    if (base < due - .05) return [NSString stringWithFormat:@"基本報酬 %.12g 低於估計 %.0f 分鐘底線 %.1f", base, minutes, due];
+    return nil;
+}
+
+NSString *UPFormula(double amount, double minutes, UPJudge j){
+    BOOL addon = j.type == UPTypeAddon;
+    NSString *money = amount < 0 ? @"?" : [NSString stringWithFormat:@"%.0f", amount];
+    NSString *mins = minutes < 0 ? @"?" : [NSString stringWithFormat:@"%.0f", minutes];
+    return [NSString stringWithFormat:@"%@ %@%@%@÷(%@分×1.25+空窗%.0f)=%@ 門檻%.0f %@%@",
+            UPTypeName(j.type), addon ? @"+" : @"$", money, addon ? @"元" : @"", mins, j.gap,
+            j.rate < 0 ? @"?" : [NSString stringWithFormat:@"%.0f", floor(j.rate + 1e-9)],
+            j.threshold, UPVerdictName(j.verdict), j.shortPass && j.rate < j.threshold - 1e-9 ? @"（短單直通）" : @""];
+}
+
+int UPShadowFlip(double amount, double km, BOOL addon, UPJudge j){
+    if (!addon || amount < 0 || km <= 0 || j.verdict == UPUnknown) return -1;
+    return (j.verdict == UPTake && amount / km < 8.0) ? 1 : 0;
+}
+
+// 欄位順序（26 欄）：0時間 1事件 2模式 … 12等單分 … 19對應時間 20實際接拒 21原始金額 22原始加成 23原始等單分 24shadow_flip 25單型
+NSString *const UPLogHeader = @"時間,事件,模式,金額,分鐘,公里,加成,含加成,加單,空窗估分鐘,J,門檻,等單分,判定,短單直通,原價,樓層旗,現金旗,備註旗,對應時間,實際接拒,原始金額,原始加成,原始等單分,shadow_flip,單型\n";
+#define UPColumns 26
+static NSString *cell(double v, NSString *fmt){ return v < 0 ? @"" : [NSString stringWithFormat:fmt, v]; }
+static NSMutableArray *blank(NSString *time, NSString *event, int mode){
+    NSMutableArray *a = [NSMutableArray arrayWithCapacity:UPColumns];
+    for (int i = 0; i < UPColumns; i++) [a addObject:@""];
+    [a replaceObjectAtIndex:0 withObject:time];
+    [a replaceObjectAtIndex:1 withObject:event];
+    [a replaceObjectAtIndex:2 withObject:[NSString stringWithUTF8String:UPModeName(mode)]];
+    return a;
+}
+static NSString *join(NSArray *a){ return [[a componentsJoinedByString:@","] stringByAppendingString:@"\n"]; }
+static void put(NSMutableArray *a, int i, NSString *v){ [a replaceObjectAtIndex:i withObject:v]; }
+static NSMutableArray *cardRow(NSString *time, NSString *event, double amount, double minutes, double km, double bonus,
+                               BOOL addon, int flags, UPSettings s, UPJudge j){
+    NSMutableArray *a = blank(time, event, s.mode);
+    put(a, 3, cell(amount, @"%.0f"));
+    put(a, 4, cell(minutes, @"%.0f"));
+    put(a, 5, cell(km, @"%.1f"));
+    put(a, 6, cell(bonus, @"%.0f"));
+    put(a, 7, bonus >= 0 ? @"1" : @"0");
+    put(a, 8, addon ? @"1" : @"0");
+    put(a, 9, [NSString stringWithFormat:@"%.0f", j.gap]);
+    put(a, 10, cell(j.rate, @"%.1f"));
+    put(a, 11, [NSString stringWithFormat:@"%.0f", j.threshold]);
+    put(a, 12, [NSString stringWithFormat:@"%d", j.wait]);
+    put(a, 13, UPVerdictName(j.verdict));
+    put(a, 14, j.shortPass ? @"1" : @"0");
+    put(a, 15, (amount >= 0 && bonus >= 0 && amount >= bonus) ? [NSString stringWithFormat:@"%.0f", amount - bonus] : @"");
+    put(a, 16, (flags & 1) ? @"1" : @"0");
+    put(a, 17, (flags & 2) ? @"1" : @"0");
+    put(a, 18, (flags & 4) ? @"1" : @"0");
+    put(a, 23, [NSString stringWithFormat:@"%.2f", j.rawWait]);
+    put(a, 24, cell(UPShadowFlip(amount, km, addon, j), @"%.0f"));
+    put(a, 25, UPTypeName(j.type));
+    return a;
+}
+NSString *UPLogLine(NSString *time, double amount, double minutes, double km, double bonus, BOOL addon, int flags, UPSettings s, UPJudge j){
+    return join(cardRow(time, @"判單", amount, minutes, km, bonus, addon, flags, s, j));
+}
+NSString *UPAdjustLine(NSString *time, NSString *cardTime, double amount, double minutes, double km, double bonus,
+                       BOOL addon, int flags, UPSettings s, UPJudge j, double origAmount, double origBonus){
+    NSMutableArray *a = cardRow(time, @"手調", amount, minutes, km, bonus, addon, flags, s, j);
+    put(a, 19, cardTime);
+    put(a, 21, cell(origAmount, @"%.0f"));
+    put(a, 22, cell(origBonus, @"%.0f"));
+    return join(a);
+}
+NSString *UPResetLine(NSString *time, int mode, double waitSeconds){
+    double m = MAX(waitSeconds, 0) / 60.0;
+    NSMutableArray *a = blank(time, @"歸零", mode);
+    put(a, 12, [NSString stringWithFormat:@"%d", (int)m]);
+    put(a, 23, [NSString stringWithFormat:@"%.2f", m]);
+    return join(a);
+}
+NSString *UPActualLine(NSString *time, int mode, NSString *cardTime, BOOL accepted){
+    NSMutableArray *a = blank(time, @"實際", mode);
+    put(a, 19, cardTime);
+    put(a, 20, accepted ? @"接" : @"拒");
+    return join(a);
+}

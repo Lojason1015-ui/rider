@@ -4,6 +4,7 @@
 #import <PhotosUI/PhotosUI.h>
 #import <CoreLocation/CoreLocation.h>
 #import "RDCore.h"
+#import "RDUber.h"
 
 @interface RDMain : UIViewController <PHPickerViewControllerDelegate, CLLocationManagerDelegate>
 - (void)openLink:(NSURL *)url;
@@ -56,6 +57,12 @@ static void openWeb(NSString *u){
     NSDictionary *_last;           // count, pts
     NSDictionary *_route;          // road, toShop, car, hw, note
     BOOL _busy;
+    UISegmentedControl *_plat, *_umode;
+    UIStackView *_uberBox;
+    UILabel *_addrTitle, *_shopLabel;
+    UITextField *_shopAddr, *_bonus, *_upanda, *_uuber, *_ugap;
+    NSString *_shop;               // 店名（Uber 卡片只有店名）
+    BOOL _dbl;
     NSUInteger _seq;
 }
 
@@ -74,6 +81,18 @@ static void openWeb(NSString *u){
     [s addArrangedSubview:v];
     return s;
 }
+- (BOOL)uber { return _plat.selectedSegmentIndex==1; }
+- (void)platform:(BOOL)uber {
+    _plat.selectedSegmentIndex=uber?1:0;
+    _uberBox.hidden=!uber;
+    _addrTitle.text=uber ? @"送餐地址" : @"地址（第一行取餐，下面送餐）";
+}
+- (void)shopName:(NSString *)name {
+    _shop=name ?: @"";
+    _shopLabel.text=_shop.length ? [@"店名：" stringByAppendingString:_shop] : @"店名：（沒讀到）";
+    NSString *known=_shop.length ? [self.ud dictionaryForKey:@"shops"][_shop] : nil;
+    if(known) _shopAddr.text=known;
+}
 - (UIView *)row:(NSString *)t toggle:(UISwitch *)sw {
     UIStackView *s=[UIStackView new]; s.spacing=8; s.alignment=UIStackViewAlignmentCenter;
     [s addArrangedSubview:label(t,15,NO,nil)]; [s addArrangedSubview:sw];
@@ -85,7 +104,8 @@ static void openWeb(NSString *u){
     [super viewDidLoad];
     self.view.backgroundColor=UIColor.systemBackgroundColor;
     _shards=[NSMutableDictionary dictionary];
-    [self.ud registerDefaults:@{@"auto":@YES, @"gps":@NO, @"tbig":@"280", @"tmid":@"250"}];
+    [self.ud registerDefaults:@{@"auto":@YES, @"gps":@NO, @"tbig":@"280", @"tmid":@"250",
+                               @"umode":@0, @"upanda":@"260", @"uuber":@"200", @"ugap":@"8"}];
 
     _scroll=[UIScrollView new]; _scroll.translatesAutoresizingMaskIntoConstraints=NO;
     _scroll.keyboardDismissMode=UIScrollViewKeyboardDismissModeOnDrag;
@@ -109,6 +129,9 @@ static void openWeb(NSString *u){
     [r addArrangedSubview:button(@"貼上截圖或文字",NO,^{ [w paste]; })];
     [r addArrangedSubview:button(@"清除",NO,^{ [w clear]; })];
     [_root addArrangedSubview:r];
+    _plat=[[UISegmentedControl alloc] initWithItems:@[@"熊貓",@"Uber"]]; _plat.selectedSegmentIndex=0;
+    [_plat addAction:[UIAction actionWithHandler:^(UIAction *a){ [w switched]; }] forControlEvents:UIControlEventValueChanged];
+    [_root addArrangedSubview:_plat];
     _msg=label(@"請停車後再操作。",15,NO,UIColor.secondaryLabelColor); [_root addArrangedSubview:_msg];
     _sum=stack(NO); [_root addArrangedSubview:_sum];
     _out=stack(NO); [_root addArrangedSubview:_out];
@@ -117,7 +140,20 @@ static void openWeb(NSString *u){
     _addr.layer.borderColor=UIColor.separatorColor.CGColor; _addr.layer.borderWidth=1; _addr.layer.cornerRadius=8;
     _addr.autocorrectionType=UITextAutocorrectionTypeNo;
     [_addr.heightAnchor constraintGreaterThanOrEqualToConstant:88].active=YES;
-    [_root addArrangedSubview:[self titled:@"地址（第一行取餐，下面送餐）" view:_addr]];
+    _umode=[[UISegmentedControl alloc] initWithItems:@[@"熊貓可跑",@"只跑 Uber"]];
+    _umode.selectedSegmentIndex=[self.ud integerForKey:@"umode"]==1 ? 1 : 0;
+    [_umode addAction:[UIAction actionWithHandler:^(UIAction *a){ [w saveUber]; }] forControlEvents:UIControlEventValueChanged];
+    _shopLabel=label(@"店名：（沒讀到）",15,YES,nil);
+    _shopAddr=[self field:@"選填：填了才能算真實路線" decimal:NO];
+    _bonus=[self field:@"元" decimal:YES];
+    _uberBox=stack(NO);
+    for(UIView *v in @[_umode,_shopLabel,[self titled:@"店家地址（同店名會記住）" view:_shopAddr],
+                       [self titled:@"其中基本報酬加成" view:_bonus]]) [_uberBox addArrangedSubview:v];
+    _uberBox.hidden=YES;
+    [_root addArrangedSubview:_uberBox];
+    UIView *addrBox=[self titled:@"地址（第一行取餐，下面送餐）" view:_addr];
+    _addrTitle=(UILabel *)((UIStackView *)addrBox).arrangedSubviews.firstObject;
+    [_root addArrangedSubview:addrBox];
     _inc=[self field:@"元" decimal:YES]; _km=[self field:@"公里" decimal:YES]; _min=[self field:@"分鐘" decimal:YES];
     UIStackView *nums=stack(YES);
     [nums addArrangedSubview:[self titled:@"收入" view:_inc]];
@@ -126,7 +162,7 @@ static void openWeb(NSString *u){
     [_root addArrangedSubview:nums];
     _stk=[UISwitch new];
     [_stk addAction:[UIAction actionWithHandler:^(UIAction *a){ [w render]; }] forControlEvents:UIControlEventValueChanged];
-    [_root addArrangedSubview:[self row:@"這是夾單" toggle:_stk]];
+    [_root addArrangedSubview:[self row:@"這是夾單／加單" toggle:_stk]];
     [_root addArrangedSubview:button(@"查詢",YES,^{ [w.view endEditing:YES]; [w run]; })];
 
     _settings=stack(NO); _settings.hidden=YES;
@@ -145,6 +181,16 @@ static void openWeb(NSString *u){
     [th addArrangedSubview:[self titled:@"大魚時薪（元）" view:_big]];
     [th addArrangedSubview:[self titled:@"普通時薪（元）" view:_mid]];
     [_settings addArrangedSubview:th];
+    _upanda=[self field:@"260" decimal:YES]; _uuber=[self field:@"200" decimal:YES]; _ugap=[self field:@"8" decimal:YES];
+    _upanda.text=[self.ud stringForKey:@"upanda"]; _uuber.text=[self.ud stringForKey:@"uuber"]; _ugap.text=[self.ud stringForKey:@"ugap"];
+    for(UITextField *f in @[_upanda,_uuber,_ugap])
+        [f addAction:[UIAction actionWithHandler:^(UIAction *a){ [w saveUber]; }] forControlEvents:UIControlEventEditingChanged];
+    UIStackView *uth=stack(YES);
+    [uth addArrangedSubview:[self titled:@"Uber：熊貓可跑" view:_upanda]];
+    [uth addArrangedSubview:[self titled:@"Uber：只跑Uber" view:_uuber]];
+    [uth addArrangedSubview:[self titled:@"空窗分鐘" view:_ugap]];
+    [_settings addArrangedSubview:uth];
+    [_settings addArrangedSubview:button(@"清掉記住的店家",NO,^{ [w forgetShops]; })];
     [_settings addArrangedSubview:label(@"算路線時只把座標送到 Valhalla／OSRM，不送地址文字。截圖在手機本機辨識。\n門牌點位：臺中市政府 115 年 11 月 GIS 門牌。點位不一定是大門。\n路線：Valhalla 機車模式（備援：OSRM 汽車路線），地圖資料 © OpenStreetMap 貢獻者。",12,NO,UIColor.secondaryLabelColor)];
     [_root addArrangedSubview:_settings];
 
@@ -163,9 +209,25 @@ static void openWeb(NSString *u){
     [self render];
 }
 
+- (void)saveUber {
+    [self.ud setInteger:_umode.selectedSegmentIndex forKey:@"umode"];
+    [self.ud setObject:(_upanda.text.doubleValue>0 ? _upanda.text : @"260") forKey:@"upanda"];
+    [self.ud setObject:(_uuber.text.doubleValue>0 ? _uuber.text : @"200") forKey:@"uuber"];
+    [self.ud setObject:(_ugap.text.length ? _ugap.text : @"8") forKey:@"ugap"];
+    [self render];
+}
+- (void)forgetShops { [self.ud removeObjectForKey:@"shops"]; _msg.text=@"記住的店家已清掉。"; }
+- (void)switched {
+    [self platform:self.uber];
+    _seq++; _last=nil; _route=nil; _busy=NO; _act=nil; _after=nil;
+    [self empty:_sum]; [self empty:_out];
+    _msg.text=@"換平台了，請按查詢。";
+}
+
 - (void)reset {
     _seq++; _last=nil; _route=nil; _busy=NO; _act=nil; _after=nil;
-    _addr.text=@""; _inc.text=_km.text=_min.text=@""; _stk.on=NO;
+    _addr.text=@""; _inc.text=_km.text=_min.text=_bonus.text=_shopAddr.text=@""; _stk.on=NO; _dbl=NO;
+    [self shopName:@""];
     [self empty:_sum]; [self empty:_out];
 }
 - (void)clear { [self reset]; _msg.text=@"請停車後再操作。"; }
@@ -182,6 +244,17 @@ static void openWeb(NSString *u){
     NSString *from=p[@"from"]; NSArray *to=p[@"to"];
     _inc.text=p[@"income"]; _km.text=p[@"km"]; _min.text=p[@"minutes"]; _stk.on=[p[@"stacked"] boolValue];
     NSMutableArray *lines=[NSMutableArray array];
+    BOOL uber=[p[@"src"] isEqualToString:@"uber"];
+    [self platform:uber];
+    if(uber){
+        _bonus.text=p[@"bonus"]; _dbl=[p[@"dbl"] boolValue];
+        [self shopName:p[@"shop"]];
+        if(from.length) _shopAddr.text=from;
+        _addr.text=[to componentsJoinedByString:@"\n"];
+        [_scroll setContentOffset:CGPointZero animated:NO];
+        if(!to.count){ _msg.text=@"網址少了送餐地址，請補上再按查詢。"; [self render]; return; }
+        [self run]; return;
+    }
     if(from.length) [lines addObject:from];
     [lines addObjectsFromArray:to];
     _addr.text=[lines componentsJoinedByString:@"\n"];
@@ -219,7 +292,9 @@ static void openWeb(NSString *u){
     NSString *t=pb.string;
     if(!t.length){ _msg.text=@"剪貼簿沒有圖或文字（或沒按允許）。"; return; }
     if([t.lowercaseString hasPrefix:@"rider:"]){ NSURL *u=[NSURL URLWithString:t]; if(u){ [self openLink:u]; return; } }
-    [self reset]; _addr.text=t; [self run];
+    [self reset];
+    if(RDIsUber(t)){ [self fillUber:RDUberRead(t)]; return; }
+    _addr.text=t; [self run];
 }
 
 // ---------- 本機辨識 ----------
@@ -268,6 +343,13 @@ static NSArray *rows(NSArray *obs){ // 同一橫列併成一行
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0), ^{
         CGImageRef cg=up.CGImage;
         NSArray *obs=cg ? recognize(cg,kCGImagePropertyOrientationUp) : nil;
+        // Uber 卡照 UberJudge 的讀法（不併列）；熊貓照原本併列
+        NSString *raw=[[(obs ?: @[]) valueForKey:@"t"] componentsJoinedByString:@"\n"];
+        if(RDIsUber(raw)){
+            NSDictionary *u=RDUberRead(raw);
+            dispatch_async(dispatch_get_main_queue(), ^{ if(me==self->_seq) [self fillUber:u]; });
+            return;
+        }
         NSString *text=[rows(obs ?: @[]) componentsJoinedByString:@"\n"];
         NSMutableDictionary *o=[RDOrder(text) mutableCopy];
         if(obs && (![o[@"km"] length] || ![o[@"income"] length])){
@@ -295,7 +377,25 @@ static NSArray *rows(NSArray *obs){ // 同一橫列併成一行
         });
     });
 }
+- (void)fillUber:(NSDictionary *)o {
+    [self platform:YES];
+    _inc.text=o[@"amt"]; _bonus.text=o[@"bonus"]; _km.text=o[@"km"]; _min.text=o[@"min"];
+    _stk.on=[o[@"addon"] boolValue]; _dbl=[o[@"dbl"] boolValue];
+    _shopAddr.text=@"";
+    [self shopName:o[@"shop"]];
+    _addr.text=o[@"to"];
+    NSMutableArray *miss=[NSMutableArray array];
+    if(!_inc.text.length) [miss addObject:@"金額"];
+    if(!_km.text.length) [miss addObject:@"公里"];
+    if(!_min.text.length) [miss addObject:@"分鐘"];
+    if(!_addr.text.length) [miss addObject:@"送餐地址"];
+    NSString *note=miss.count ? [NSString stringWithFormat:@"沒讀到：%@。請在下面欄位補上再按查詢。",[miss componentsJoinedByString:@"、"]]
+                              : @"Uber 單讀完了，請核對金額和門牌號碼。";
+    if(_addr.text.length) [self run]; else [self render];
+    _msg.text=note;
+}
 - (void)fill:(NSDictionary *)o {
+    [self platform:NO];
     NSMutableArray *addr=[NSMutableArray array];
     for(NSString *a in o[@"addresses"]) [addr addObject:RDCleanAddress(a)];
     _addr.text=[addr componentsJoinedByString:@"\n"];
@@ -329,6 +429,8 @@ static NSArray *rows(NSArray *obs){ // 同一橫列併成一行
     _seq++; _last=nil; _route=nil; _busy=NO; _act=nil; _after=nil;
     [self empty:_sum]; [self empty:_out];
     NSString *raw=_addr.text ?: @"";
+    if(RDIsUber(raw)){ [self fillUber:RDUberRead(raw)]; return; }
+    BOOL uber=self.uber;
     if([raw rangeOfString:@"公里|每單收入|夾單" options:NSRegularExpressionSearch].location!=NSNotFound){
         NSDictionary *o=RDOrder(raw);
         if(![o[@"addresses"] count]){ _msg.text=@"文字裡找不到地址，請手動輸入。"; return; }
@@ -340,12 +442,15 @@ static NSArray *rows(NSArray *obs){ // 同一橫列併成一行
         if(s.length && ![s hasPrefix:@"樓層"]) [lines addObject:s];
     }
     if(!lines.count){ [self render]; return; }
-    NSMutableArray *pts=[NSMutableArray array]; BOOL ok=lines.count>1;
+    NSString *shopAddr=[_shopAddr.text ?: @"" stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
+    BOOL pickup=!uber || shopAddr.length>0;   // Uber 沒填店家地址＝全部都是送餐
+    if(uber && pickup) [lines insertObject:shopAddr atIndex:0];
+    NSMutableArray *pts=[NSMutableArray array]; BOOL ok=lines.count>1 && pickup;
     NSUInteger i=0;
     for(NSString *l in lines){
         NSDictionary *q=RDParse(l);
         NSMutableArray *v=[NSMutableArray array];
-        [v addObject:label([NSString stringWithFormat:@"%@：%@", i==0?@"取餐":@"送餐", l],13,NO,UIColor.secondaryLabelColor)];
+        [v addObject:label([NSString stringWithFormat:@"%@：%@", (i==0 && pickup)?@"取餐":@"送餐", l],13,NO,UIColor.secondaryLabelColor)];
         NSArray *hits=nil; NSDictionary *d=nil;
         if(q[@"err"]) [v addObject:label(q[@"err"],15,NO,UIColor.systemOrangeColor)];
         else {
@@ -376,13 +481,19 @@ static NSArray *rows(NSArray *obs){ // 同一橫列併成一行
                     openWeb(RDSearchURL(gq)); })];
                 [v addObject:r];
             }
-        } else if(i>0){ // 查不到完全相符：只能用地址文字導航，明講沒核對
+        } else if(i>0 || !pickup){ // 查不到完全相符：只能用地址文字導航，明講沒核對
             NSString *dest=l;
             [v addObject:button(@"用地址文字導航（未核對門牌）",NO,^{ openWeb(RDNavURL(dest)); })];
         }
         if([q[@"unit"] length] && hits.count) [v addObject:label([@"樓層或戶別：" stringByAppendingString:q[@"unit"]],14,NO,nil)];
         [_out addArrangedSubview:plate(v)];
-        if(hits.count==1) [pts addObject:hits[0]]; else ok=NO;
+        if(hits.count==1){
+            [pts addObject:hits[0]];
+            if(uber && pickup && i==0 && _shop.length){ // 只記店家地址
+                NSMutableDictionary *m=[NSMutableDictionary dictionaryWithDictionary:[self.ud dictionaryForKey:@"shops"] ?: @{}];
+                m[_shop]=shopAddr; [self.ud setObject:m forKey:@"shops"];
+            }
+        } else ok=NO;
         i++;
     }
     _last=ok ? @{@"count":@(lines.count), @"pts":[pts copy]} : @{@"count":@(lines.count)};
@@ -428,15 +539,16 @@ static NSArray *rows(NSArray *obs){ // 同一橫列併成一行
     NSArray *pts=_last[@"pts"];
     if(!pts) return;
     _route=nil; _busy=NO;
+    if(self.uber && (_stk.on || _dbl)){ [self render]; return; }
     if(!_auto.on){ [self render]; return; }
     NSUInteger me=++_seq;
     _busy=YES; [self render];
     void (^go)(NSDictionary *, NSString *)=^(NSDictionary *pos, NSString *bad){
         if(me!=self->_seq) return;
         NSArray *P=pos ? [@[pos] arrayByAddingObjectsFromArray:pts] : pts;
-        void (^finish)(NSArray *, BOOL, BOOL, NSString *)=^(NSArray *legs, BOOL car, BOOL hw, NSString *warn){
+        void (^finish)(NSArray *, BOOL, BOOL, NSString *, double)=^(NSArray *legs, BOOL car, BOOL hw, NSString *warn, double sec){
             NSMutableArray *g=[legs mutableCopy];
-            NSMutableDictionary *r=[NSMutableDictionary dictionaryWithDictionary:@{@"car":@(car), @"hw":@(hw)}];
+            NSMutableDictionary *r=[NSMutableDictionary dictionaryWithDictionary:@{@"car":@(car), @"hw":@(hw), @"min":@(sec/60)}];
             if(g){
                 if(pos){ r[@"toShop"]=g[0]; [g removeObjectAtIndex:0]; }
                 r[@"road"]=[g valueForKeyPath:@"@sum.self"];
@@ -447,12 +559,13 @@ static NSArray *rows(NSArray *obs){ // 同一橫列併成一行
         [self fetch:@"https://valhalla1.openstreetmap.de/route" body:RDValhallaBody(P) done:^(NSData *d){
             if(me!=self->_seq) return;
             NSDictionary *v=RDValhallaParse(d,P.count);
-            if(v){ BOOL hw=[v[@"hw"] boolValue]; finish(v[@"legs"],NO,hw,hw?@"這條路線含高速公路，機車不能走，公里數不要用。":@""); return; }
+            if(v){ BOOL hw=[v[@"hw"] boolValue]; NSArray *t=v[@"sec"];
+                finish(v[@"legs"],NO,hw,hw?@"這條路線含高速公路，機車不能走，公里數不要用。":@"",[[t valueForKeyPath:@"@sum.self"] doubleValue]); return; }
             [self fetch:RDOSRMURL(P) body:nil done:^(NSData *d2){
                 if(me!=self->_seq) return;
                 NSArray *g=RDOSRMParse(d2,P.count);
-                if(g) finish(g,YES,NO,@"機車路線算不出來，以上是汽車路線。");
-                else finish(nil,NO,NO,@"路線服務沒有回應，請改按「Google 路線」。");
+                if(g) finish(g,YES,NO,@"機車路線算不出來，以上是汽車路線。",RDOSRMSeconds(d2));
+                else finish(nil,NO,NO,@"路線服務沒有回應，請改按「Google 路線」。",0);
             }];
         }];
     };
@@ -465,7 +578,7 @@ static NSArray *rows(NSArray *obs){ // 同一橫列併成一行
     [self empty:_sum];
     double inc=_inc.text.doubleValue, km=_km.text.doubleValue, mi=_min.text.doubleValue;
     int count=[_last[@"count"] intValue];
-    BOOL multi=_stk.on || count>2;
+    BOOL uber=self.uber, multi=_stk.on || count>2 || (uber && _dbl);
     NSArray *pts=_last[@"pts"];
     double big=_big.text.doubleValue>0 ? _big.text.doubleValue : 280, mid=_mid.text.doubleValue>0 ? _mid.text.doubleValue : 250;
     NSNumber *road=_route[@"road"], *toShop=_route[@"toShop"];
@@ -474,10 +587,17 @@ static NSArray *rows(NSArray *obs){ // 同一橫列併成一行
         @"busy":@(_busy), @"autoRoute":@(_auto.on), @"big":@(big), @"mid":@(MIN(mid,big))}];
     if(road) in[@"road"]=road;
     if(toShop) in[@"toShop"]=toShop;
-    NSDictionary *v=RDVerdict(in);
+    NSDictionary *v=uber ? RDUberVerdict(@{@"amt":@(MAX(0,inc)), @"bonus":@(_bonus.text.length ? _bonus.text.doubleValue : -1),
+        @"min":@(mi), @"km":@(km), @"addon":@(_stk.on), @"dbl":@(_dbl), @"epoch":@(NSDate.date.timeIntervalSince1970),
+        @"mode":@(_umode.selectedSegmentIndex), @"panda":@([self.ud stringForKey:@"upanda"].doubleValue),
+        @"uber":@([self.ud stringForKey:@"uuber"].doubleValue), @"gap":@([self.ud stringForKey:@"ugap"].doubleValue),
+        @"routeKm":@([road doubleValue]+[toShop doubleValue]), @"routeMin":@(road ? [_route[@"min"] doubleValue] : 0),
+        @"toShop":@(toShop!=nil), @"car":@([_route[@"car"] boolValue]), @"hw":@([_route[@"hw"] boolValue]), @"busy":@(_busy),
+        @"pickup":@(_shopAddr.text.length>0 && pts!=nil), @"autoRoute":@(_auto.on)}) : RDVerdict(in);
     if(v){
         NSString *tag=v[@"tag"];
-        UIColor *c=[tag isEqualToString:@"大魚"] ? UIColor.systemGreenColor : [tag isEqualToString:@"普通"] ? UIColor.systemBlueColor :
+        UIColor *c=([tag isEqualToString:@"大魚"] || [tag isEqualToString:@"接"]) ? UIColor.systemGreenColor :
+            [tag isEqualToString:@"灰區"] ? UIColor.systemOrangeColor : [tag isEqualToString:@"不接"] ? UIColor.systemRedColor : [tag isEqualToString:@"普通"] ? UIColor.systemBlueColor :
             [tag isEqualToString:@"功德單"] ? UIColor.systemRedColor : UIColor.labelColor;
         NSMutableArray *views=[NSMutableArray arrayWithObject:label(tag,34,YES,c)];
         for(NSDictionary *l in v[@"lines"]) [views addObject:label(l[@"t"],15,NO,[l[@"bad"] boolValue]?UIColor.systemRedColor:nil)];
@@ -517,12 +637,15 @@ static NSArray *rows(NSArray *obs){ // 同一橫列併成一行
             _after=label(@"",14,NO,UIColor.systemOrangeColor);
             [_act addAction:[UIAction actionWithHandler:^(UIAction *a){ [w after]; }] forControlEvents:UIControlEventEditingChanged];
         }
-        [_sum addArrangedSubview:[self titled:@"送完後查有沒有少給：接單到完成幾分鐘（收入改成基本報酬再比）" view:_act]];
+        [_sum addArrangedSubview:[self titled:uber ? @"送完後查有沒有少給：接單到完成幾分鐘（自動扣掉加成比）" : @"送完後查有沒有少給：接單到完成幾分鐘（收入改成基本報酬再比）" view:_act]];
         [_sum addArrangedSubview:_after];
         [self after];
     }
 }
-- (void)after { _after.text=RDAfter(_inc.text.doubleValue,_act.text.doubleValue); }
+- (void)after {
+    _after.text=self.uber ? RDUberAfter(NSDate.date.timeIntervalSince1970,_inc.text.doubleValue-_bonus.text.doubleValue,_act.text.doubleValue)
+                          : RDAfter(_inc.text.doubleValue,_act.text.doubleValue);
+}
 @end
 
 @interface RDApp : UIResponder <UIApplicationDelegate>

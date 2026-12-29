@@ -15,7 +15,7 @@ else
 fi
 $CC $EXTRA -target arm64-apple-ios15.0 -isysroot "$SDK" -fobjc-arc -Os -Wall -Werror \
   -framework Foundation -framework UIKit -framework Vision -framework PhotosUI -framework CoreLocation -framework CoreGraphics \
-  "$HERE/main.m" "$HERE/RDCore.m" -o "$APP/Rider"
+  "$HERE/main.m" "$HERE/RDCore.m" "$HERE/RDUber.m" "$HERE/uber/UPCore.m" "$HERE/uber/UPParse.m" "$HERE/uber/UPRoute.m" -o "$APP/Rider"
 cp "$HERE/Info.plist" "$HERE"/Icon60@*.png "$APP/"
 i=0; while [ $i -lt 40 ]; do cp "$HERE/../d$i.json" "$APP/"; i=$((i+1)); done
 LDID=$(command -v ldid || echo "$THEOS/toolchain/linux/iphone/bin/ldid")
