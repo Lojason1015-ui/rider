@@ -44,6 +44,8 @@ static void openWeb(NSString *u){
 }
 
 @implementation RDMain {
+    UILabel *_title; UIStackView *_form; UIButton *_more; BOOL _fold; // 判完自動收起輸入欄
+
     UIScrollView *_scroll;
     UIStackView *_root, *_sum, *_out, *_settings;
     UILabel *_msg;
@@ -124,7 +126,9 @@ static void openWeb(NSString *u){
         [_root.trailingAnchor constraintEqualToAnchor:_scroll.frameLayoutGuide.trailingAnchor constant:-14]]];
 
     __weak typeof(self) w=self;
-    [_root addArrangedSubview:label(@"騎士查門牌",24,YES,nil)];
+    _title=label(@"騎士查門牌",24,YES,nil); [_root addArrangedSubview:_title];
+    _sum=stack(NO); [_root addArrangedSubview:_sum];   // 結果永遠在最上面
+    _out=stack(NO); [_root addArrangedSubview:_out];   // 導航鈕
     [_root addArrangedSubview:button(@"選接單截圖",YES,^{ [w pick]; })];
     UIStackView *r=stack(YES);
     [r addArrangedSubview:button(@"貼上截圖或文字",NO,^{ [w paste]; })];
@@ -134,8 +138,8 @@ static void openWeb(NSString *u){
     [_plat addAction:[UIAction actionWithHandler:^(UIAction *a){ [w switched]; }] forControlEvents:UIControlEventValueChanged];
     [_root addArrangedSubview:_plat];
     _msg=label(@"請停車後再操作。",15,NO,UIColor.secondaryLabelColor); [_root addArrangedSubview:_msg];
-    _sum=stack(NO); [_root addArrangedSubview:_sum];
-    _out=stack(NO); [_root addArrangedSubview:_out];
+    _more=button(@"改地址／數字",NO,^{ [w toggleForm]; }); _more.hidden=YES; [_root addArrangedSubview:_more];
+    _form=stack(NO); _form.spacing=12; [_root addArrangedSubview:_form];
 
     _addr=[UITextView new]; _addr.font=[UIFont systemFontOfSize:16]; _addr.scrollEnabled=NO;
     _addr.layer.borderColor=UIColor.separatorColor.CGColor; _addr.layer.borderWidth=1; _addr.layer.cornerRadius=8;
@@ -151,21 +155,21 @@ static void openWeb(NSString *u){
     for(UIView *v in @[_umode,_shopLabel,[self titled:@"店家地址（同店名會記住）" view:_shopAddr],
                        [self titled:@"其中基本報酬加成" view:_bonus]]) [_uberBox addArrangedSubview:v];
     _uberBox.hidden=YES;
-    [_root addArrangedSubview:_uberBox];
+    [_form addArrangedSubview:_uberBox];
     UIView *addrBox=[self titled:@"地址（第一行取餐，下面送餐）" view:_addr];
     _addrTitle=(UILabel *)((UIStackView *)addrBox).arrangedSubviews.firstObject;
-    [_root addArrangedSubview:addrBox];
+    [_form addArrangedSubview:addrBox];
     _inc=[self field:@"元" decimal:YES]; _km=[self field:@"公里" decimal:YES]; _min=[self field:@"分鐘" decimal:YES];
     UIStackView *nums=stack(YES);
     [nums addArrangedSubview:[self titled:@"收入" view:_inc]];
     [nums addArrangedSubview:[self titled:@"App 公里" view:_km]];
     [nums addArrangedSubview:[self titled:@"App 分鐘" view:_min]];
-    [_root addArrangedSubview:nums];
+    [_form addArrangedSubview:nums];
     [_km addAction:[UIAction actionWithHandler:^(UIAction *a){ [w kmEdited]; }] forControlEvents:UIControlEventEditingChanged];
     _stk=[UISwitch new];
     [_stk addAction:[UIAction actionWithHandler:^(UIAction *a){ [w render]; }] forControlEvents:UIControlEventValueChanged];
-    [_root addArrangedSubview:[self row:@"這是夾單／加單" toggle:_stk]];
-    [_root addArrangedSubview:button(@"查詢",YES,^{ [w.view endEditing:YES]; [w run]; })];
+    [_form addArrangedSubview:[self row:@"這是夾單／加單" toggle:_stk]];
+    [_form addArrangedSubview:button(@"查詢",YES,^{ [w.view endEditing:YES]; [w run]; })];
 
     _settings=stack(NO); _settings.hidden=YES;
     [_root addArrangedSubview:button(@"設定",NO,^{ [w toggleSettings]; })];
@@ -201,6 +205,8 @@ static void openWeb(NSString *u){
         t.cancelsTouchesInView=NO; t; })];
 }
 - (void)toggleSettings { _settings.hidden=!_settings.hidden; }
+- (void)toggleForm { _form.hidden=!_form.hidden; }
+- (void)openForm { _fold=NO; _form.hidden=NO; _more.hidden=YES; _title.hidden=NO; }
 - (void)saveSwitches {
     [self.ud setBool:_auto.on forKey:@"auto"]; [self.ud setBool:_gps.on forKey:@"gps"];
     if(_last) [self route];
@@ -222,7 +228,7 @@ static void openWeb(NSString *u){
 - (void)switched {
     [self platform:self.uber];
     _seq++; _last=nil; _route=nil; _busy=NO; _act=nil; _after=nil;
-    [self empty:_sum]; [self empty:_out];
+    [self empty:_sum]; [self empty:_out]; [self openForm];
     _msg.text=@"換平台了，請按查詢。";
 }
 
@@ -233,6 +239,7 @@ static void openWeb(NSString *u){
 - (void)reset {
     _kmWarn=nil;
     _seq++; _last=nil; _route=nil; _busy=NO; _act=nil; _after=nil;
+    [self openForm];
     _addr.text=@""; _inc.text=_km.text=_min.text=_bonus.text=_shopAddr.text=@""; _stk.on=NO; _dbl=NO;
     [self shopName:@""];
     [self empty:_sum]; [self empty:_out];
@@ -437,6 +444,7 @@ static NSArray *rows(NSArray *obs){ // 同一橫列併成一行
 }
 - (void)run {
     _seq++; _last=nil; _route=nil; _busy=NO; _act=nil; _after=nil;
+    [self openForm]; _fold=YES;
     [self empty:_sum]; [self empty:_out];
     NSString *raw=_addr.text ?: @"";
     if(RDIsUber(raw)){ [self fillUber:RDUberRead(raw)]; return; }
@@ -479,9 +487,9 @@ static NSArray *rows(NSArray *obs){ // 同一橫列併成一行
             if(ds>1) [v addObject:label(@"不同行政區有相同地址，請先確認是哪一區。",14,NO,UIColor.systemOrangeColor)];
             else if(hits.count>1) [v addObject:label([NSString stringWithFormat:@"同一門牌有 %lu 個不同點位，可能有多個出入口或棟別，請到現場確認。",(unsigned long)hits.count],14,NO,UIColor.systemOrangeColor)];
             for(NSDictionary *x in hits){
-                NSString *c=[NSString stringWithFormat:@"%.6f,%.6f",[x[@"lat"] doubleValue],[x[@"lon"] doubleValue]];
+                NSString *c=[NSString stringWithFormat:@"%.6f,%.6f",[x[@"lat"] doubleValue],[x[@"lon"] doubleValue]]; // 只給導航用，不顯示
                 [v addObject:label(RDShow(x),19,YES,nil)];
-                [v addObject:label([x[@"n"] intValue]>1 ? [NSString stringWithFormat:@"%@（同點 %@ 筆門牌，多為樓層戶別）",c,x[@"n"]] : c,13,NO,UIColor.secondaryLabelColor)];
+                if([x[@"n"] intValue]>1) [v addObject:label([NSString stringWithFormat:@"同點 %@ 筆門牌，多為樓層戶別",x[@"n"]],13,NO,UIColor.secondaryLabelColor)];
                 if([x[@"area"] length]) [v addObject:label([@"地區：" stringByAppendingString:x[@"area"]],13,NO,nil)];
                 if([x[@"gone"] boolValue]) [v addObject:label(@"市府資料註記建物已拆除。",14,NO,UIColor.systemRedColor)];
                 NSString *gq=[@"台中市" stringByAppendingString:RDShow(x)];
@@ -611,9 +619,14 @@ static NSArray *rows(NSArray *obs){ // 同一橫列併成一行
         UIColor *c=([tag isEqualToString:@"肥單"] || [tag isEqualToString:@"接"]) ? UIColor.systemGreenColor :
             [tag isEqualToString:@"灰區"] ? UIColor.systemOrangeColor : [tag isEqualToString:@"不接"] ? UIColor.systemRedColor : [tag isEqualToString:@"普通"] ? UIColor.systemBlueColor :
             [tag isEqualToString:@"功德單"] ? UIColor.systemRedColor : UIColor.labelColor;
-        NSMutableArray *views=[NSMutableArray arrayWithObject:label(tag,34,YES,c)];
+        NSMutableArray *views=[NSMutableArray arrayWithObject:label(tag,56,YES,c)];
         for(NSDictionary *l in v[@"lines"]) [views addObject:label(l[@"t"],15,NO,[l[@"bad"] boolValue]?UIColor.systemRedColor:nil)];
         [_sum addArrangedSubview:plate(views)];
+        if(_fold && [@[@"肥單",@"普通",@"功德單",@"接",@"不接",@"灰區"] containsObject:tag]){ // 判出來才收
+            _fold=NO; _form.hidden=YES; _more.hidden=NO; _title.hidden=YES;
+            [self.view endEditing:YES];
+            [_scroll setContentOffset:CGPointZero animated:NO];
+        }
     }
     __weak typeof(self) w=self;
     if(!pts){ if(count>1) [_sum addArrangedSubview:label(@"有地址還沒確認，所以不算距離。",14,NO,UIColor.systemOrangeColor)]; }
