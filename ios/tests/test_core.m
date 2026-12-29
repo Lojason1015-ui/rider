@@ -77,6 +77,14 @@ int main(void){ @autoreleasepool { // 地址全是假的
         CHECK([RDFixKm(@"",&w) isEqualToString:@""] && w==nil);
         CHECK([s(RDOrder(@"每單收入\n127.61 $ 67 公里"),@"km") isEqualToString:@"67"]); // 重現：讀到什麼就是什麼
     }
+    { // 用戶驗算：Uber 62 元 3.6 公里 卡片 17 分 → 普通、離肥單差 3 元，沒有「不接」
+        NSDictionary *g=RDVerdict([NSDictionary dictionaryWithObjectsAndKeys:@62,@"income",@3.6,@"km",@17,@"minutes",@280,@"big",@250,@"mid",
+            [NSNumber numberWithBool:YES],@"uber",[NSNumber numberWithBool:YES],@"pts",@1798732800,@"now",nil]);
+        CHECK([[g objectForKey:@"tag"] isEqualToString:@"普通"]);
+        BOOL gap=NO; for(NSDictionary *l in [g objectForKey:@"lines"]) if([[l objectForKey:@"t"] isEqualToString:@"離肥單差 $3"]) gap=YES;
+        CHECK(gap);
+        CHECK([UPCleanShop(@"> 測試超市 (") isEqualToString:@"測試超市"]);
+    }
     { // Uber（1.1.0，地址全是假的）
         NSString *card=@"外送\n獨享\n$85\n包含基本報酬加成 $23.00\n總計 17 分鐘 (4.0 公里)\n測試超市\n406台灣臺中市北屯區測試八\n路一段168號\n接受";
         CHECK(RDIsUber(card)); CHECK(!RDIsUber(@"每單收入\n80 $\n接受訂單")); CHECK(!RDIsUber(@"接受訂單\n3.2 公里"));
@@ -86,21 +94,6 @@ int main(void){ @autoreleasepool { // 地址全是假的
         CHECK(![s(RDParse(s(u,@"to")),@"num") isEqualToString:@""]);
         u=RDUberRead(@"新增外送訂單\n+ $127\n+ 15 分鐘 (+ 2.0 公里) 總計\n接受");
         CHECK([[u objectForKey:@"addon"] boolValue] && [s(u,@"min") isEqualToString:@"15"] && [s(u,@"to") isEqualToString:@""] && [s(u,@"bonus") isEqualToString:@""]);
-        NSMutableDictionary *v=[NSMutableDictionary dictionaryWithObjectsAndKeys:@85,@"amt",@23,@"bonus",@17,@"min",@4,@"km",@1798732800,@"epoch",nil];
-        // 卡片：85×60÷(17×1.25+8)=174 → 熊貓可跑 260 不接；只跑 Uber 200 灰區
-        CHECK([s(RDUberVerdict(v),@"tag") isEqualToString:@"不接"]);
-        [v setObject:@1 forKey:@"mode"]; CHECK([s(RDUberVerdict(v),@"tag") isEqualToString:@"灰區"]);
-        // 路線：4 公里 9 分 → 85×60÷(9+6+8)=221.7
-        [v setObject:@4 forKey:@"routeKm"]; [v setObject:@9 forKey:@"routeMin"]; [v setObject:[NSNumber numberWithBool:YES] forKey:@"pickup"]; [v setObject:[NSNumber numberWithBool:YES] forKey:@"autoRoute"];
-        CHECK([s(RDUberVerdict(v),@"tag") isEqualToString:@"接"]);
-        [v setObject:@0 forKey:@"mode"]; CHECK([s(RDUberVerdict(v),@"tag") isEqualToString:@"灰區"]);
-        [v setObject:@220 forKey:@"panda"]; CHECK([s(RDUberVerdict(v),@"tag") isEqualToString:@"接"]);
-        [v setObject:@12 forKey:@"gap"]; CHECK([s(RDUberVerdict(v),@"tag") isEqualToString:@"灰區"]);
-        [v setObject:[NSNumber numberWithBool:YES] forKey:@"hw"]; CHECK([s(RDUberVerdict(v),@"tag") isEqualToString:@"不接"]);
-        // 加單只算增加量、空窗 0：127×60÷(15×1.25)=406
-        v=[NSMutableDictionary dictionaryWithObjectsAndKeys:@127,@"amt",@15,@"min",@2,@"km",[NSNumber numberWithBool:YES],@"addon",@5,@"routeKm",@5,@"routeMin",@1798732800,@"epoch",nil];
-        CHECK([s(RDUberVerdict(v),@"tag") isEqualToString:@"接"]);
-        CHECK(RDUberVerdict(@{})==nil);
         CHECK([RDUberAfter(1798732800,40,5) hasPrefix:@"低於底線，少 8.0 元"]);
         CHECK([RDUberAfter(1798732799,62,20) hasPrefix:@"低於底線，少 19.7 元"]);
         CHECK([RDUberAfter(1798732800,62,10) hasPrefix:@"沒有低於底線，多 14.0 元"]);
