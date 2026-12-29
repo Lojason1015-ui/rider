@@ -63,6 +63,7 @@ static void openWeb(NSString *u){
     UITextField *_shopAddr, *_bonus, *_upanda, *_uuber, *_ugap;
     NSString *_shop;               // 店名（Uber 卡片只有店名）
     BOOL _dbl;
+    NSString *_kmWarn;             // 公里疑似漏小數點
     NSUInteger _seq;
 }
 
@@ -160,6 +161,7 @@ static void openWeb(NSString *u){
     [nums addArrangedSubview:[self titled:@"App 公里" view:_km]];
     [nums addArrangedSubview:[self titled:@"App 分鐘" view:_min]];
     [_root addArrangedSubview:nums];
+    [_km addAction:[UIAction actionWithHandler:^(UIAction *a){ [w kmEdited]; }] forControlEvents:UIControlEventEditingChanged];
     _stk=[UISwitch new];
     [_stk addAction:[UIAction actionWithHandler:^(UIAction *a){ [w render]; }] forControlEvents:UIControlEventValueChanged];
     [_root addArrangedSubview:[self row:@"這是夾單／加單" toggle:_stk]];
@@ -224,7 +226,12 @@ static void openWeb(NSString *u){
     _msg.text=@"換平台了，請按查詢。";
 }
 
+- (void)setKm:(NSString *)v { // 截圖和網址帶進來的公里都走這裡
+    NSString *w=nil;
+    _km.text=RDFixKm(v,&w); _kmWarn=w;
+}
 - (void)reset {
+    _kmWarn=nil;
     _seq++; _last=nil; _route=nil; _busy=NO; _act=nil; _after=nil;
     _addr.text=@""; _inc.text=_km.text=_min.text=_bonus.text=_shopAddr.text=@""; _stk.on=NO; _dbl=NO;
     [self shopName:@""];
@@ -242,7 +249,7 @@ static void openWeb(NSString *u){
     [self.view endEditing:YES];
     [self reset];
     NSString *from=p[@"from"]; NSArray *to=p[@"to"];
-    _inc.text=p[@"income"]; _km.text=p[@"km"]; _min.text=p[@"minutes"]; _stk.on=[p[@"stacked"] boolValue];
+    _inc.text=p[@"income"]; [self setKm:p[@"km"]]; _min.text=p[@"minutes"]; _stk.on=[p[@"stacked"] boolValue];
     NSMutableArray *lines=[NSMutableArray array];
     BOOL uber=[p[@"src"] isEqualToString:@"uber"];
     [self platform:uber];
@@ -352,7 +359,8 @@ static NSArray *rows(NSArray *obs){ // 同一橫列併成一行
         }
         NSString *text=[rows(obs ?: @[]) componentsJoinedByString:@"\n"];
         NSMutableDictionary *o=[RDOrder(text) mutableCopy];
-        if(obs && (![o[@"km"] length] || ![o[@"income"] length])){
+        BOOL odd=[o[@"km"] doubleValue]>30;   // 可能漏小數點
+        if(obs && (odd || ![o[@"km"] length] || ![o[@"income"] length])){
             // 金額那一列放大再讀一次
             for(NSDictionary *b in obs){
                 if([b[@"t"] rangeOfString:@"$"].location==NSNotFound) continue;
@@ -367,6 +375,8 @@ static NSArray *rows(NSArray *obs){ // 同一橫列併成一行
                 NSString *again=[rows(recognize(big.CGImage,kCGImagePropertyOrientationUp) ?: @[]) componentsJoinedByString:@" "];
                 NSDictionary *o2=RDOrder(again);
                 for(NSString *k in @[@"km",@"income"]) if(![o[k] length] && [o2[k] length]) o[k]=o2[k];
+                // 放大後讀到同樣數字加上小數點，就用放大的
+                if(odd && [[o2[@"km"] stringByReplacingOccurrencesOfString:@"." withString:@""] isEqualToString:o[@"km"]]) o[@"km"]=o2[@"km"];
                 break;
             }
         }
@@ -379,7 +389,7 @@ static NSArray *rows(NSArray *obs){ // 同一橫列併成一行
 }
 - (void)fillUber:(NSDictionary *)o {
     [self platform:YES];
-    _inc.text=o[@"amt"]; _bonus.text=o[@"bonus"]; _km.text=o[@"km"]; _min.text=o[@"min"];
+    _inc.text=o[@"amt"]; _bonus.text=o[@"bonus"]; [self setKm:o[@"km"]]; _min.text=o[@"min"];
     _stk.on=[o[@"addon"] boolValue]; _dbl=[o[@"dbl"] boolValue];
     _shopAddr.text=@"";
     [self shopName:o[@"shop"]];
@@ -400,7 +410,7 @@ static NSArray *rows(NSArray *obs){ // 同一橫列併成一行
     for(NSString *a in o[@"addresses"]) [addr addObject:RDCleanAddress(a)];
     _addr.text=[addr componentsJoinedByString:@"\n"];
     _inc.text=[o[@"income"] doubleValue]>0 ? o[@"income"] : @"";
-    _km.text=[o[@"km"] doubleValue]>0 ? o[@"km"] : @"";
+    [self setKm:[o[@"km"] doubleValue]>0 ? o[@"km"] : @""];
     _min.text=[o[@"minutes"] doubleValue]>0 ? o[@"minutes"] : @"";
     _stk.on=[o[@"stacked"] boolValue];
     NSMutableArray *miss=[NSMutableArray array];
@@ -574,8 +584,10 @@ static NSArray *rows(NSArray *obs){ // 同一橫列併成一行
 }
 
 // ---------- 判單牌 ----------
+- (void)kmEdited { _kmWarn=nil; [self render]; } // 自己改過就收掉提示
 - (void)render {
     [self empty:_sum];
+    if(_kmWarn) [_sum addArrangedSubview:plate(@[label(_kmWarn,17,YES,UIColor.systemOrangeColor)])];
     double inc=_inc.text.doubleValue, km=_km.text.doubleValue, mi=_min.text.doubleValue;
     int count=[_last[@"count"] intValue];
     BOOL uber=self.uber, multi=_stk.on || count>2 || (uber && _dbl);

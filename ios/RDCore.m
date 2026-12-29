@@ -276,6 +276,18 @@ double RDOSRMSeconds(NSData *d){
     if(![routes isKindOfClass:[NSArray class]] || ![routes count]) return 0;
     return [key([routes objectAtIndex:0],@"duration") doubleValue];
 }
+NSString *RDFixKm(NSString *km, NSString **warn){
+    if(warn) *warn=nil;
+    double v=[km doubleValue];
+    if(!(v>30)) return km ?: @"";
+    if([km rangeOfString:@"."].location!=NSNotFound){
+        if(warn) *warn=[NSString stringWithFormat:@"⚠ App 公里 %@ 超過 30，請對一下訂單。",km];
+        return km;
+    }
+    NSString *f=[NSString stringWithFormat:@"%.12g",v/10];
+    if(warn) *warn=[NSString stringWithFormat:@"⚠ App 公里讀到 %@，超過 30，可能漏了小數點，已改成 %@。請對一下訂單，不對就直接改公里欄。",km,f];
+    return f;
+}
 NSString *RDEncode(NSString *s){
     static NSCharacterSet *ok;   // 只放 ASCII：系統的 alphanumeric 集合會把中文當字母放過
     if(!ok) ok=[[NSCharacterSet characterSetWithCharactersInString:@"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~"] copy];

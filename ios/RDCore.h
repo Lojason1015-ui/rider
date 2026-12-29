@@ -18,6 +18,8 @@ NSString *RDOSRMURL(NSArray *points);
 double RDOSRMSeconds(NSData *d); // 整條路線秒數，沒有回 0
 NSArray *RDOSRMParse(NSData *d, NSUInteger points);
 NSString *RDNavURL(NSString *destination);       // Google Maps 機車導航
+// 超過 30 公里視為可能漏小數點：沒小數點就除以 10；warn 回提示（不用提示是 nil）
+NSString *RDFixKm(NSString *km, NSString **warn);
 NSString *RDEncode(NSString *s);                 // 網址用百分比編碼（中文也編）
 NSString *RDSearchURL(NSString *query);
 

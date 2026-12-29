@@ -66,6 +66,17 @@ int main(void){ @autoreleasepool { // 地址全是假的
     CHECK(RDVerdict([NSDictionary dictionary])==nil);
     CHECK([RDAfter(40,5) hasPrefix:@"低於底線，少 7.1 元"]);
     CHECK([RDSearchURL(@"台中 1號") isEqualToString:@"https://www.google.com/maps/search/?api=1&query=%E5%8F%B0%E4%B8%AD%201%E8%99%9F"]);
+    { // 公里漏小數點（1.1.1）
+        NSString *w=nil;
+        CHECK([RDFixKm(@"67",&w) isEqualToString:@"6.7"] && [w rangeOfString:@"67"].location!=NSNotFound && [w rangeOfString:@"6.7"].location!=NSNotFound);
+        CHECK([RDFixKm(@"120",&w) isEqualToString:@"12"] && w!=nil);
+        CHECK([RDFixKm(@"31",&w) isEqualToString:@"3.1"] && w!=nil);
+        CHECK([RDFixKm(@"30",&w) isEqualToString:@"30"] && w==nil);
+        CHECK([RDFixKm(@"6.7",&w) isEqualToString:@"6.7"] && w==nil);
+        CHECK([RDFixKm(@"35.5",&w) isEqualToString:@"35.5"] && w!=nil); // 有小數點就不除，只警示
+        CHECK([RDFixKm(@"",&w) isEqualToString:@""] && w==nil);
+        CHECK([s(RDOrder(@"每單收入\n127.61 $ 67 公里"),@"km") isEqualToString:@"67"]); // 重現：讀到什麼就是什麼
+    }
     { // Uber（1.1.0，地址全是假的）
         NSString *card=@"外送\n獨享\n$85\n包含基本報酬加成 $23.00\n總計 17 分鐘 (4.0 公里)\n測試超市\n406台灣臺中市北屯區測試八\n路一段168號\n接受";
         CHECK(RDIsUber(card)); CHECK(!RDIsUber(@"每單收入\n80 $\n接受訂單")); CHECK(!RDIsUber(@"接受訂單\n3.2 公里"));
