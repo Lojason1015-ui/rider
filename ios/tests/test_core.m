@@ -1,0 +1,69 @@
+#import "../RDCore.h"
+static int n, bad;
+#define CHECK(x) do{ n++; if(!(x)){ bad++; printf("FAIL line %d: %s\n", __LINE__, #x); } }while(0)
+static NSString *s(NSDictionary *d, NSString *k){ return [d objectForKey:k]; }
+static NSData *data(NSString *x){ return [x dataUsingEncoding:NSUTF8StringEncoding]; }
+static NSDictionary *pt(double a, double b){ return [NSDictionary dictionaryWithObjectsAndKeys:[NSNumber numberWithDouble:a],@"lat",[NSNumber numberWithDouble:b],@"lon",nil]; }
+int main(void){ @autoreleasepool { // 地址全是假的
+    NSDictionary *a=RDParse(@"臺中市西屯區測試路二段３巷5弄7-1號4樓");
+    CHECK([s(a,@"dist") isEqualToString:@"西屯區"]); CHECK([s(a,@"road") isEqualToString:@"測試路2段"]);
+    CHECK([s(a,@"lane") isEqualToString:@"3"] && [s(a,@"alley") isEqualToString:@"5"] && [s(a,@"num") isEqualToString:@"7之1"]);
+    CHECK([RDShow(a) isEqualToString:@"西屯區測試路2段3巷5弄7之1號"]);
+    CHECK([s(RDParse(@"測試街 34 , 404, 臺中市"),@"dist") isEqualToString:@"北區"]);
+    CHECK([s(RDParse(@"測試街 34 , 404, 臺中市"),@"num") isEqualToString:@"34"]);
+    CHECK(s(RDParse(@"西屯區測試街3號 , 404, 臺中市"),@"err")!=nil);      // 郵遞區號打架
+    CHECK(s(RDParse(@"沒有號碼的路"),@"err")!=nil);
+    CHECK(s(RDParse(@"No. 3, Nowhere Rd, Taichung City"),@"err")!=nil);  // 認不得的英文路
+    CHECK([s(RDParse(@"Lane 2, Section 2, Xitun Rd 3 , 407, Taichung City"),@"road") isEqualToString:@"西屯路2段"]);
+    CHECK(RDShard(@"a")==97%40); CHECK(RDShard(@"ab")==(97*31+98)%40);
+
+    NSDictionary *shard=[NSDictionary dictionaryWithObject:[NSArray arrayWithObjects:
+        @"西區|||5|24.1|120.6|1", @"北區|||5|24.2|120.7|3|1|某區", @"西區|||50|1|2|1", nil] forKey:@"測試街"];
+    CHECK([RDLookup(shard,RDParse(@"測試街5號")) count]==2);
+    NSArray *one=RDLookup(shard,RDParse(@"北區測試街5號"));
+    CHECK([one count]==1 && [[[one lastObject] objectForKey:@"gone"] boolValue] && [[[one lastObject] objectForKey:@"n"] intValue]==3);
+    CHECK([RDLookup(shard,RDParse(@"測試街5之1號")) count]==0);       // 不用附近號碼代替
+    CHECK([RDLookup(shard,RDParse(@"測試街3巷5號")) count]==0);
+
+    NSDictionary *o=RDOrder(@"下午8:00\n每單收入\n102.09 $ (7.1 公里)\n25 分鐘\n測試小吃\n(△)台中市北區測試街40號\n送餐資訊\n範例路三段 3 , 400, 臺中市\n樓層: 3");
+    CHECK([s(o,@"income") isEqualToString:@"102.09"] && [s(o,@"km") isEqualToString:@"7.1"] && [s(o,@"minutes") isEqualToString:@"25"]);
+    CHECK([[o objectForKey:@"addresses"] count]==2 && ![[o objectForKey:@"stacked"] boolValue]);
+    CHECK([[RDOrder(@"夾單訂單依系統\n$ 45") objectForKey:@"stacked"] boolValue]);
+
+    // PandaJudge 3.0.47 的網址格式，換成 rider://
+    NSDictionary *p=RDParams(@"rider://order?amt=102.09&km=7.1&min=25&from=%E6%B8%AC%E8%A9%A6%E8%A1%971%E8%99%9F&to=a%201&to=b2&stk=1");
+    CHECK([s(p,@"income") isEqualToString:@"102.09"] && [s(p,@"from") isEqualToString:@"測試街1號"]);
+    CHECK([[p objectForKey:@"to"] count]==2 && [[p objectForKey:@"stacked"] boolValue]);
+    CHECK([s(RDParams(@"rider://#km=3"),@"km") isEqualToString:@"3"]);
+    CHECK(RDParams(@"https://x/?amt=1")==nil); CHECK(RDParams(@"rider://")==nil); CHECK(RDParams(@"rider://?zzz=1")==nil);
+
+    CHECK(RDDue(5)==47.1); CHECK(fabs(RDDue(30)-128.13)<0.001 || fabs(RDDue(30)-128.12)<0.001); CHECK(RDDue(60)==256.25);
+    // 10 公里＝28 分鐘
+    CHECK([s(RDGrade(130.67,10,280,250),@"level") isEqualToString:@"大魚"]);
+    CHECK([s(RDGrade(130.6,10,280,250),@"level") isEqualToString:@"普通"]);
+    CHECK([s(RDGrade(116,10,280,250),@"level") isEqualToString:@"功德單"]);
+
+    NSArray *two=[NSArray arrayWithObjects:pt(24.123456,120.6),pt(24.2,120.7),nil];
+    id body=[NSJSONSerialization JSONObjectWithData:RDValhallaBody(two) options:0 error:NULL];
+    CHECK([[body objectForKey:@"costing"] isEqualToString:@"motorcycle"] && [[body objectForKey:@"locations"] count]==2);
+    NSDictionary *v=RDValhallaParse(data(@"{\"trip\":{\"status\":0,\"legs\":[{\"summary\":{\"length\":3.2}}],\"summary\":{\"has_highway\":true}}}"),2);
+    CHECK([[[v objectForKey:@"legs"] lastObject] doubleValue]==3.2 && [[v objectForKey:@"hw"] boolValue]);
+    CHECK(RDValhallaParse(data(@"{\"error\":\"x\"}"),2)==nil); CHECK(RDValhallaParse(data(@"亂碼"),2)==nil); CHECK(RDValhallaParse(nil,2)==nil);
+    CHECK([RDOSRMURL(two) hasSuffix:@"/120.60000,24.12346;120.70000,24.20000?overview=false"]);
+    CHECK([[RDOSRMParse(data(@"{\"code\":\"Ok\",\"waypoints\":[{\"distance\":1}],\"routes\":[{\"legs\":[{\"distance\":1500}]}]}"),2) lastObject] doubleValue]==1.5);
+    CHECK(RDOSRMParse(data(@"{\"code\":\"Ok\",\"waypoints\":[{\"distance\":500}],\"routes\":[{\"legs\":[{\"distance\":1}]}]}"),2)==nil);
+    CHECK([RDNavURL(@"24.1,120.6") isEqualToString:@"https://www.google.com/maps/dir/?api=1&destination=24.1%2C120.6&travelmode=two-wheeler&dir_action=navigate"]);
+    CHECK([RDCleanAddress(@"(△) 台中市北區測 試街40號") isEqualToString:@"台中市北區測試街40號"]);
+    CHECK([RDCleanAddress(@"範例路3 , 400,臺中市") isEqualToString:@"範例路3 , 400, 臺中市"]);
+    CHECK([RDFixed1(0.25) isEqualToString:@"0.3"] && [RDNumberText(80) isEqualToString:@"80"] && [RDNumberText(102.09) isEqualToString:@"102.09"]);
+    NSDictionary *in=[NSDictionary dictionaryWithObjectsAndKeys:@"130.67",@"income",[NSNumber numberWithDouble:10],@"road",@"280",@"big",@"250",@"mid",
+        [NSNumber numberWithBool:YES],@"pts",[NSNumber numberWithInt:2],@"count",nil];
+    CHECK([[RDVerdict(in) objectForKey:@"tag"] isEqualToString:@"大魚"]);
+    NSMutableDictionary *x=[NSMutableDictionary dictionaryWithDictionary:in]; [x setObject:[NSNumber numberWithBool:YES] forKey:@"stacked"];
+    CHECK([[RDVerdict(x) objectForKey:@"tag"] isEqualToString:@"夾單不判"]);
+    CHECK(RDVerdict([NSDictionary dictionary])==nil);
+    CHECK([RDAfter(40,5) hasPrefix:@"低於底線，少 7.1 元"]);
+    CHECK([RDSearchURL(@"台中 1號") isEqualToString:@"https://www.google.com/maps/search/?api=1&query=%E5%8F%B0%E4%B8%AD%201%E8%99%9F"]);
+    printf("%d checks, %d failed\n", n, bad);
+    return bad ? 1 : 0;
+}}

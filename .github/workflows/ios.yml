@@ -1,0 +1,32 @@
+name: ios-app
+on:
+  push:
+    branches: [main]
+    paths: ['ios/**', '.github/workflows/ios.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install ldid dpkg
+      - run: sh ios/tests/run.sh
+      - run: sh ios/build.sh "$RUNNER_TEMP/out"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rider-ios
+          path: |
+            ${{ runner.temp }}/out/*.ipa
+            ${{ runner.temp }}/out/*.deb
+      - name: publish to ipa-build branch
+        run: |
+          mkdir pub && cp "$RUNNER_TEMP"/out/*.ipa "$RUNNER_TEMP"/out/*.deb pub/
+          cd pub
+          (shasum -a 256 *.ipa *.deb; echo "commit $GITHUB_SHA"; xcodebuild -version) > BUILD.txt
+          git init -q -b ipa-build
+          git config user.name github-actions
+          git config user.email actions@users.noreply.github.com
+          git add -A && git commit -qm "build $GITHUB_SHA"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/$GITHUB_REPOSITORY" ipa-build
