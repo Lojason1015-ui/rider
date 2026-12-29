@@ -192,12 +192,12 @@ async function shot(file){const me=++seq;last=null;act='';for(const i of['q','sh
 $('clear').onclick=()=>{seq++;for(const i of['q','shop','inc','km','min']){$(i).value='';$(i).classList.remove('miss')}$('stk').checked=false;act='';last=null;$('sum').replaceChildren();$('out').replaceChildren();$('msg').textContent='請停車後再操作。';$('edit').open=true};
 $('copy').onclick=async()=>{try{await navigator.clipboard.writeText(recs().map(r=>r.x).join('\n\n'));$('copy').textContent='已複製'}catch(e){$('copy').textContent='請長按文字複製'}};$('wipe').onclick=()=>{ls('recs','[]');list()};list();
 function fromHash(){if(!location.hash.startsWith('#t='))return;let t='';try{t=decodeURIComponent(location.hash.slice(3).replace(/\+/g,' '))}catch(e){}history.replaceState(null,'',location.pathname);if(t){$('clear').onclick();$('q').value=t;run()}}
-// ?amt=&km=&min=&from=&to=（# 開頭也收，# 後面的內容不會送到網站伺服器）
-function fromParams(){const re=/^[?#](?:.*&)?(?:amt|km|min|from|to)=/,src=re.test(location.hash)?location.hash:re.test(location.search)?location.search:'';if(!src)return false;
+// ?amt=&km=&min=&from=&to=&stk=1（# 開頭也收，# 後面的內容不會送到網站伺服器）
+function fromParams(){const re=/^[?#](?:.*&)?(?:amt|km|min|from|to|stk)=/,src=re.test(location.hash)?location.hash:re.test(location.search)?location.search:'';if(!src)return false;
   const p=new URLSearchParams(src.slice(1));history.replaceState(null,'',location.pathname);$('clear').onclick();
   const n=k=>((p.get(k)||'').replace(/,/g,'').match(/\d+(?:\.\d+)?/)||[''])[0],one=v=>(v||'').replace(/\s+/g,' ').trim(),from=one(p.get('from')),to=p.getAll('to').map(one).filter(Boolean);
-  $('inc').value=n('amt');$('km').value=n('km');$('min').value=n('min');$('q').value=[from,...to].filter(Boolean).join('\n');
-  if(!from||!to.length){$('msg').textContent='網址少了'+(!from?'取餐':'送餐')+'地址，請補上再按查詢。';return true}
+  $('inc').value=n('amt');$('km').value=n('km');$('min').value=n('min');$('q').value=[from,...to].filter(Boolean).join('\n');$('stk').checked=p.get('stk')==='1';
+  if(!from||!to.length){$('msg').textContent='網址少了'+(!from?'取餐':'送餐')+'地址，請補上再按查詢。';if($('stk').checked){last={ok:false,count:0,pts:null};summary()}return true}
   run();return true}
 function fromUrl(){if(!fromParams())fromHash()}
 addEventListener('hashchange',fromUrl);fromUrl();
