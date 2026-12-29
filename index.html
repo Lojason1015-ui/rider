@@ -10,7 +10,7 @@ header{background:var(--plate);color:#fff;padding:14px max(16px,calc(50vw - 340p
 [hidden]{display:none!important}input.miss,textarea.miss{border-color:var(--warn);border-width:3px}label.btn{font-size:17px;cursor:pointer}
 button,.btn{font:inherit;font-weight:700;min-height:52px;padding:10px 14px;border-radius:8px;border:2px solid var(--plate);background:var(--plate);color:#fff;display:inline-flex;align-items:center;justify-content:center;text-decoration:none;-webkit-appearance:none}
 button:disabled{opacity:.45}.ghost{background:none;color:var(--ink);border-color:var(--line)}:focus-visible{outline:3px solid #f2b705;outline-offset:2px}
-.soft{color:var(--soft);font-size:14px}.warn{color:var(--warn);font-weight:700}.big{font-size:26px;font-weight:900;line-height:1.3}
+#ocr{display:flex;flex-wrap:wrap;align-items:center;gap:8px;border:2px solid var(--line);border-radius:8px;padding:10px 12px;margin:0 0 12px;font-weight:900;font-size:17px}#ocr[data-s=ok]{border-color:#1f7a3d;color:#1f7a3d}#ocr[data-s=bad]{border-color:var(--warn);color:var(--warn)}#ocr progress{width:100%}#ocr button{width:auto;margin-left:auto}@media(prefers-color-scheme:dark){#ocr[data-s=ok]{border-color:#6fd08c;color:#6fd08c}}.soft{color:var(--soft);font-size:14px}.warn{color:var(--warn);font-weight:700}.big{font-size:26px;font-weight:900;line-height:1.3}
 .row{display:flex;flex-wrap:wrap;gap:10px;margin-top:10px}.row>*{flex:1 1 130px}
 textarea,input:not([type=checkbox]){display:block;width:100%;min-height:46px;font:inherit;padding:8px 10px;border:2px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);-webkit-appearance:none}textarea{min-height:92px}
 .nums{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:10px}label{font-size:14px;font-weight:700}
@@ -18,11 +18,12 @@ textarea,input:not([type=checkbox]){display:block;width:100%;min-height:46px;fon
 .item{border-top:2px solid var(--line);padding:10px 0}.plate{background:var(--plate);color:#fff;border-radius:10px;padding:16px;margin:8px 0;box-shadow:inset 0 0 0 3px var(--plate),inset 0 0 0 5px #fff}
 .plate b{display:block;font-size:28px;line-height:1.25;font-weight:900}.plate .btn{background:#fff;color:#00593b;border-color:#fff}.verdict b{font-size:44px}.verdict p{font-size:19px;font-weight:700}.verdict .small{font-size:15px;font-weight:400}.plate .bad{background:#fff;color:#a3260f;font-weight:700;padding:6px 10px;border-radius:6px}
 details{border-top:2px solid var(--line);padding:8px 0}summary{min-height:44px;padding-top:8px;font-weight:700}.rec{border-top:1px solid var(--line);padding:10px 0;white-space:pre-line}
-</style></head><body>
+</style></head><body data-v="1229c">
 <header><h1>騎士查門牌</h1></header>
-<section><div class="row"><label class="btn">選接單截圖<input type="file" id="shot" accept="image/*" hidden></label><button id="paste" class="ghost">貼上截圖或文字</button><button id="clear" class="ghost">清除</button></div>
-<p class="soft">截圖只在這台手機辨識，不上傳、不保存。第一次開頁會下載約 6 MB 辨識檔，之後存在手機裡。目前只用熊貓接單畫面測過。</p>
-<p id="msg" class="soft" role="status">請停車後再操作。</p><p id="dl" class="soft"></p><progress id="bar" max="1" hidden style="width:100%"></progress></section>
+<section>
+<div id="ocr" role="status" data-s="wait"><span id="ocrt">辨識檔：檢查中…</span><button id="ocrgo" class="ghost" hidden>重試</button><progress id="ocrbar" max="1" hidden></progress></div><div class="row"><label class="btn">選接單截圖<input type="file" id="shot" accept="image/*" hidden></label><button id="paste" class="ghost">貼上截圖或文字</button><button id="clear" class="ghost">清除</button></div>
+<p class="soft">截圖只在這台手機辨識，不上傳、不保存。第一次開頁會下載約 6 MB 辨識檔，之後存在手機裡。目前只用熊貓接單畫面測過。版本 12/29c</p>
+<p id="msg" class="soft" role="status">請停車後再操作。</p><progress id="bar" max="1" hidden style="width:100%"></progress></section>
 <section id="sum" style="padding-top:0" aria-live="polite"></section>
 <section><details id="edit" open><summary>讀到的內容（點欄位可改）</summary>
 <label>店名<input id="shop"></label>
@@ -161,17 +162,29 @@ $('stk').onchange=summary;
 let wk=null,dl=null,onp=null;
 const paint=()=>new Promise(r=>setTimeout(r,30)),say=(t,f)=>{$('msg').textContent=t;const b=$('bar');b.hidden=f===undefined;if(f!=null)b.value=f;else b.removeAttribute('value')};
 const SIMD=()=>{try{return WebAssembly.validate(new Uint8Array([0,97,115,109,1,0,0,0,1,5,1,96,0,1,123,3,2,1,0,10,10,1,8,0,65,0,253,15,253,98,11]))}catch(e){return false}};
-// 辨識檔先抓進瀏覽器快取（sw.js 之後直接從快取給），順便算下載進度
-async function download(){if(!self.caches||!navigator.serviceWorker)return;
-  try{await navigator.serviceWorker.register('sw.js');await navigator.serviceWorker.ready;if(!navigator.serviceWorker.controller)await new Promise(r=>{navigator.serviceWorker.addEventListener('controllerchange',r,{once:true});setTimeout(r,3000)})}catch(e){}
-  const c=await caches.open('ocr-v1'),F=[['vendor/tesseract.min.js',62961],['vendor/worker.min.js',111162],SIMD()?['vendor/core/tesseract-core-simd-lstm.wasm.js',3954569]:['vendor/core/tesseract-core-lstm.wasm.js',3954181],['vendor/lang/chi_tra.traineddata.gz',1656239]];
-  const need=[];for(const f of F)if(!await c.match(f[0]))need.push(f);if(!need.length)return;
-  const total=need.reduce((n,f)=>n+f[1],0);let got=0;
-  for(const[u]of need){const r=await fetch(u);if(!r.ok)throw Error('辨識檔下載失敗');const rd=r.body.getReader(),parts=[];for(;;){const{done,value}=await rd.read();if(done)break;parts.push(value);got+=value.length;const f=Math.min(1,got/total);onp?.('下載辨識檔 '+Math.round(f*100)+'%（只有第一次）',f)}
-    try{await c.put(u,new Response(new Blob(parts),{headers:{'Content-Type':u.endsWith('.js')?'text/javascript':'application/octet-stream'}}))}catch(e){}}}
-function worker(){return wk??=(async()=>{await(dl??=download().catch(e=>{dl=null;throw e}));onp?.('啟動辨識中…',null);
+// 辨識檔狀態一直顯示在最上面
+let kept=true,ready=false;
+function st(s,t,f){$('ocr').dataset.s=s;$('ocrt').textContent='辨識檔：'+t;const b=$('ocrbar');b.hidden=s!=='wait';if(f!=null)b.value=f;else b.removeAttribute('value');$('ocrgo').hidden=s!=='bad'&&s!=='ask';$('ocrgo').textContent=s==='ask'?'下載':'重試'}
+const limit=(p,ms,msg)=>new Promise((ok,no)=>{const t=setTimeout(()=>no(Error(msg)),ms);p.then(v=>{clearTimeout(t);ok(v)},e=>{clearTimeout(t);no(e)})});
+// 辨識檔先抓下來（有快取功能就存起來，sw.js 之後直接給），順便算下載進度
+async function download(){let c=null;
+  try{if(navigator.serviceWorker&&self.caches){await navigator.serviceWorker.register('sw.js');await limit(navigator.serviceWorker.ready,5000,'');if(!navigator.serviceWorker.controller)await new Promise(r=>{navigator.serviceWorker.addEventListener('controllerchange',r,{once:true});setTimeout(r,3000)});c=await caches.open('ocr-v1')}}catch(e){c=null}
+  kept=!!c;
+  const F=[['vendor/tesseract.min.js',62961],['vendor/worker.min.js',111162],SIMD()?['vendor/core/tesseract-core-simd-lstm.wasm.js',3954569]:['vendor/core/tesseract-core-lstm.wasm.js',3954181],['vendor/lang/chi_tra.traineddata.gz',1656239]];
+  const need=[];for(const f of F)if(!c||!await c.match(f[0]))need.push(f);if(!need.length)return;
+  const total=need.reduce((n,f)=>n+f[1],0);let got=0;st('wait','下載中 0%',0);
+  for(const[u]of need){const ab=new AbortController();let t;const alive=()=>{clearTimeout(t);t=setTimeout(()=>ab.abort(),20000)},parts=[];
+    try{alive();const r=await fetch(u,{signal:ab.signal,cache:'reload'});if(!r.ok)throw 0;const rd=r.body.getReader();for(;;){const{done,value}=await rd.read();if(done)break;alive();parts.push(value);got+=value.length;const f=Math.min(1,got/total);st('wait','下載中 '+Math.round(f*100)+'%',f)}}
+    catch(e){throw Error('下載中斷，請檢查網路')}finally{clearTimeout(t)}
+    if(c)try{await c.put(u,new Response(new Blob(parts),{headers:{'Content-Type':u.endsWith('.js')?'text/javascript':'application/octet-stream'}}))}catch(e){kept=false}}}
+function worker(){return wk??=(async()=>{st('wait','檢查中…');await(dl??=download().catch(e=>{dl=null;throw e}));st('wait','啟動中…');
   if(!window.Tesseract)await new Promise((ok,no)=>{const e=document.createElement('script');e.src='vendor/tesseract.min.js';e.onload=ok;e.onerror=()=>{e.remove();no(Error('辨識程式下載失敗'))};document.head.append(e)});
-  const u=x=>new URL(x,location.href).href;return Tesseract.createWorker(['chi_tra'],1,{workerBlobURL:false,workerPath:u('vendor/worker.min.js'),corePath:u('vendor/core'),langPath:u('vendor/lang'),logger:m=>{if(m.status==='recognizing text')onp?.(null,m.progress)}})})().catch(e=>{wk=null;throw e})}
+  const u=x=>new URL(x,location.href).href,w=await limit(Tesseract.createWorker(['chi_tra'],1,{workerBlobURL:false,workerPath:u('vendor/worker.min.js'),corePath:u('vendor/core'),langPath:u('vendor/lang'),logger:m=>{if(m.status==='recognizing text')onp?.(null,m.progress)},errorHandler:()=>{}}),90000,'啟動太久沒回應');
+  ready=true;st('ok',kept?'已就緒 ✓':'已就緒 ✓（這個瀏覽器不能保存，下次要重抓）');return w})()
+  // 失敗就丟掉手機裡的辨識檔，重試時抓新的
+  .catch(async e=>{wk=null;dl=null;try{await caches.delete('ocr-v1')}catch(x){}st('bad',(e&&e.message)||'啟動失敗');throw e})}
+const warm=()=>{worker().catch(()=>{})};
+$('ocrgo').onclick=warm;
 async function picture(file){const url=URL.createObjectURL(file);try{const im=new Image();im.src=url;await im.decode();const W=1242,H=Math.round(im.height*W/im.width),c=document.createElement('canvas');c.width=W;c.height=H;const x=c.getContext('2d',{willReadFrequently:true});x.drawImage(im,0,0,W,H);return{c,x,W,H}}finally{URL.revokeObjectURL(url)}}
 // 找下方白色訂單卡（灰色拉條）、綠色金額那一行
 function layout({x,W,H}){const d=x.getImageData(0,0,W,H).data,at=(a,b)=>{const i=(b*W+a)*4;return[d[i],d[i+1],d[i+2]]},X=r=>Math.round(W*r);
@@ -205,8 +218,8 @@ async function readShot(file){const P=await picture(file);await paint();const L=
   const shop=k>0&&!/分鐘|收入|公里|\$/.test(t[k-1])?t[k-1].replace(/([\u4e00-\u9fff]) (?=[\u4e00-\u9fff])/g,'$1'):'';
   return{income:income||o.income,km:km||o.km,minutes:o.minutes,stacked:o.stacked,addresses:o.addresses.map(x=>x.replace(/^\s*[(（].{0,4}?[)）].{0,3}?(?=[臺台]中市)/,'').replace(/([\d號])[\s,.，]+(4\d{2}(?:\d{2,3})?)[\s,.，]+(?=Taichung|[臺台]中市)/,'$1 , $2, ')),shop}}
 async function shot(file){const me=++seq;last=null;act='';for(const i of['q','shop','inc','km','min']){$(i).value='';$(i).classList.remove('miss')}$('stk').checked=false;$('sum').replaceChildren();$('out').replaceChildren();
-  const t0=performance.now();onp=(m,f)=>say(m||'讀截圖中…',f);say('讀截圖中…',null);
-  try{const o=await readShot(file);if(me!==seq)return;onp=null;$('dl').textContent='';$('bar').hidden=true;const sec=((performance.now()-t0)/1000).toFixed(1);fill(o);$('shop').value=o.shop;$('edit').open=true;
+  const t0=performance.now();onp=(m,f)=>say(m||'讀截圖中…',f);say(ready?'讀截圖中…':'等辨識檔好了就開始讀（看上面狀態）…',null);
+  try{const o=await readShot(file);if(me!==seq)return;onp=null;$('bar').hidden=true;const sec=((performance.now()-t0)/1000).toFixed(1);fill(o);$('shop').value=o.shop;$('edit').open=true;
     const miss=[['inc','金額',$('inc').value],['km','App 公里',$('km').value],['min','App 分鐘',$('min').value],['q','地址',o.addresses.length>1]].filter(m=>!m[2]);for(const m of miss)$(m[0]).classList.add('miss');
     const note=miss.length?'沒讀到：'+miss.map(m=>m[1]).join('、')+'。點紅框欄位補上。':'讀完了（'+sec+' 秒），請核對金額和門牌號碼。';
     if(o.addresses.length)await run();else summary();$('msg').textContent=note}
@@ -224,7 +237,8 @@ function fromParams(){const re=/^[?#](?:.*&)?(?:amt|km|min|from|to|stk)=/,src=re
 function fromUrl(){if(!fromParams())fromHash()}
 addEventListener('hashchange',fromUrl);fromUrl();
 // 開頁就先把辨識檔備好，截圖進來不用再等
-if(!navigator.connection?.saveData)setTimeout(()=>{if(onp)return;let shown=false;const mine=onp=(m,f)=>{if(m){shown=true;$('dl').textContent=m;$('bar').hidden=false;if(f!=null)$('bar').value=f;else $('bar').removeAttribute('value')}};
-  const done=t=>{if(shown)$('dl').textContent=t;if(onp===mine){onp=null;$('bar').hidden=true}};worker().then(()=>done('辨識檔備好了。'),()=>done('辨識檔下載沒成功，選截圖時會再試。'))},800);
+if(navigator.connection?.saveData)st('ask','省流量模式，還沒下載（約 6 MB）');else warm();
+// 分頁放很久又切回來時，有新版就自己重整（正在看單就不動）
+document.addEventListener('visibilitychange',async()=>{if(document.visibilityState!=='visible'||$('q').value||$('inc').value)return;try{const t=await(await fetch(location.pathname,{cache:'no-store'})).text(),v=(t.match(/data-v="([^"]+)"/)||[])[1];if(v&&v!==document.body.dataset.v&&!$('q').value&&!$('inc').value)location.reload()}catch(e){}});
 }
 </script></body></html>
