@@ -18,7 +18,7 @@ textarea,input:not([type=checkbox]){display:block;width:100%;min-height:46px;fon
 .item{border-top:2px solid var(--line);padding:10px 0}.plate{background:var(--plate);color:#fff;border-radius:10px;padding:16px;margin:8px 0;box-shadow:inset 0 0 0 3px var(--plate),inset 0 0 0 5px #fff}
 .plate b{display:block;font-size:28px;line-height:1.25;font-weight:900}.plate .btn{background:#fff;color:#00593b;border-color:#fff}.verdict b{font-size:44px}.verdict p{font-size:19px;font-weight:700}.verdict .small{font-size:15px;font-weight:400}.plate .bad{background:#fff;color:#a3260f;font-weight:700;padding:6px 10px;border-radius:6px}
 details{border-top:2px solid var(--line);padding:8px 0}summary{min-height:44px;padding-top:8px;font-weight:700}.rec{border-top:1px solid var(--line);padding:10px 0;white-space:pre-line}
-</style></head><body data-v="1230a">
+</style></head><body data-v="1230b">
 <header><h1>騎士查門牌</h1></header>
 <section>
 <div id="ui-ocr" role="status" data-s="wait"><span id="ui-ocrt">辨識檔：檢查中…</span><button id="ui-ocrgo" class="ghost" hidden>重試</button><progress id="ui-ocrbar" max="1" hidden></progress></div>
@@ -34,7 +34,7 @@ function tick(){if(window.booted)return;var n=Math.round((Date.now()-t0)/1000);
   if(!/[?&]r=/.test(location.search))return again();
   show('bad','index.html 只下載到一半（主程式沒收到）。按重試；一直這樣就把這行回給我',true)}
 addEventListener('DOMContentLoaded',function(){setTimeout(tick,300)});setTimeout(tick,3000)})()</script><div class="row"><label class="btn">選接單截圖<input type="file" id="ui-shot" accept="image/*" hidden></label><button id="ui-paste" class="ghost">貼上截圖或文字</button><button id="ui-clear" class="ghost">清除</button></div>
-<p class="soft">截圖只在這台手機辨識，不上傳、不保存。第一次開頁會下載約 6 MB 辨識檔，之後由瀏覽器暫存。目前只用熊貓接單畫面測過。版本 12/29f</p>
+<p class="soft">截圖只在這台手機辨識，不上傳、不保存。第一次開頁會下載約 6 MB 辨識檔，之後由瀏覽器暫存。目前只用熊貓接單畫面測過。版本 12/30</p>
 <p id="ui-msg" class="soft" role="status">請停車後再操作。</p><button id="ui-again" class="ghost" hidden>重試</button><progress id="ui-bar" max="1" hidden style="width:100%"></progress></section>
 <section id="ui-sum" style="padding-top:0" aria-live="polite"></section>
 <section><details id="ui-edit" open><summary>讀到的內容（點欄位可改）</summary>
@@ -163,15 +163,15 @@ function verdict(L,inc,km,mi){const v=el('div',null,'plate verdict'),add=(t,c)=>
   if(!L.pts&&!inc)return null;const shop=$('shop').value.trim();if(shop)add(shop,'small');
   const road=L.hw?null:L.road,total=useKm(L.toShop,road,km),hz=hzOn();
   if(!L.busy&&total>0&&inc){const sg=surgeRead(inc,mi,sgRows(),Date.now()),g=grade(sg.judge,total,hz.length,th().big,th().mid);tag=g.level;
-    const head=el('b',tag==='肥單'?'接｜肥單':tag==='普通'?'慎接｜普通':'棄單');head.style.color=tag==='肥單'?'#1a9e4b':tag==='普通'?'#b98900':'#d33';v.append(head);
+    const head=el('b',tag==='肥單'?'接｜肥單':tag==='普通'?'慎接｜普通':'棄單');head.style.color=tag==='肥單'?'#8dffad':tag==='普通'?'#ffd54a':'#ffaa9d';v.append(head);
     add('$'+Math.round(sg.judge)+'・'+total.toFixed(1)+' 公里・卡片 '+(mi||'?')+' 分');
     if(hz.length)add('雷點 '+hz.join('、')+'，共加 '+5*hz.length+' 分');
     add('判單 '+(Math.round(g.min*10)/10)+' 分　每分鐘賺 $'+(g.rate/60).toFixed(2),'big');
     const need=m=>m*g.min/60-sg.judge;
     if(tag==='肥單')add('超過肥單 $'+Math.floor(-need(th().big)+1e-9));else if(tag==='普通')add('離肥單差 $'+Math.ceil(need(th().big)-1e-9));else add('差 $'+Math.max(Math.ceil(need(th().mid)-1e-9),1)+' 才接','bad');
     add('預估 '+new Date(Date.now()+g.min*6e4).toLocaleTimeString('zh-TW',{hour:'2-digit',minute:'2-digit',hour12:false})+' 送完');
-    if(sg.line)add(sg.line,'warn');
-    if(road==null)add('卡片公里判（'+(L.hw?'路線含高速公路':'沒有路線公里')+'）','bad');else if(L.toShop==null)add('沒定位，路線和 App 公里取遠的判。','soft');if(L.car&&road!=null)add('這是用汽車路線估的。','bad')}
+    if(sg.line)add(sg.line);
+    if(road==null)add('卡片公里判（'+(L.hw?'路線含高速公路':'沒有路線公里')+'）','bad');else if(L.toShop==null)add('沒定位，路線和 App 公里取遠的判。','small');if(L.car&&road!=null)add('這是用汽車路線估的。','bad')}
   else{v.append(el('b',L.busy?'算路線中…':'未判'));if(!L.busy)add(!inc?'填收入就判。':'沒有公里可判。')}
   if(inc){const d=inc-LAW.base;d<-.05?add('低於每單底線 47.1 元，少 '+(-d).toFixed(1)+' 元。','bad'):add('比每單底線 47.1 元多 '+Math.max(0,d).toFixed(1)+' 元。實際超過 '+Math.floor(inc*60/LAW.hour)+' 分鐘，分鐘底線會高過這筆收入。','small')}
   return{v,tag}}
