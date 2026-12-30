@@ -18,7 +18,7 @@ textarea,input:not([type=checkbox]){display:block;width:100%;min-height:46px;fon
 .item{border-top:2px solid var(--line);padding:10px 0}.plate{background:var(--plate);color:#fff;border-radius:10px;padding:16px;margin:8px 0;box-shadow:inset 0 0 0 3px var(--plate),inset 0 0 0 5px #fff}
 .plate b{display:block;font-size:28px;line-height:1.25;font-weight:900}.plate .btn{background:#fff;color:#00593b;border-color:#fff}.verdict b{font-size:44px}.verdict p{font-size:19px;font-weight:700}.verdict .small{font-size:15px;font-weight:400}.plate .bad{background:#fff;color:#a3260f;font-weight:700;padding:6px 10px;border-radius:6px}
 details{border-top:2px solid var(--line);padding:8px 0}summary{min-height:44px;padding-top:8px;font-weight:700}.rec{border-top:1px solid var(--line);padding:10px 0;white-space:pre-line}
-</style></head><body data-v="1229f">
+</style></head><body data-v="1230a">
 <header><h1>騎士查門牌</h1></header>
 <section>
 <div id="ui-ocr" role="status" data-s="wait"><span id="ui-ocrt">辨識檔：檢查中…</span><button id="ui-ocrgo" class="ghost" hidden>重試</button><progress id="ui-ocrbar" max="1" hidden></progress></div>
@@ -41,6 +41,7 @@ addEventListener('DOMContentLoaded',function(){setTimeout(tick,300)});setTimeout
 <label>店名<input id="ui-shop"></label>
 <label for="q">第一行取餐，之後送餐</label><textarea id="ui-q" placeholder="也可以整段貼上截圖文字"></textarea>
 <div class="nums"><label>收入<input id="ui-inc" inputmode="decimal"></label><label>App 公里<input id="ui-km" inputmode="decimal"></label><label>App 分鐘<input id="ui-min" inputmode="decimal"></label></div>
+<p class="soft">雷點（每項加 5 分鐘，貼文字會自動勾，沒看到的自己勾）</p><div class="row"><label class="tick"><input type="checkbox" id="ui-hz0">上樓</label><label class="tick"><input type="checkbox" id="ui-hz1">現金</label><label class="tick"><input type="checkbox" id="ui-hz2">聯絡</label><label class="tick"><input type="checkbox" id="ui-hz3">警衛登記</label><label class="tick"><input type="checkbox" id="ui-hz4">商場取餐</label><label class="tick"><input type="checkbox" id="ui-hz5">醫院學校</label></div>
 <label class="tick"><input type="checkbox" id="ui-stk">這是夾單（不判）</label>
 <div class="row"><button id="ui-go">查詢</button></div></details></section>
 
@@ -48,7 +49,7 @@ addEventListener('DOMContentLoaded',function(){setTimeout(tick,300)});setTimeout
 <section><details><summary>設定</summary>
 <label class="tick"><input type="checkbox" id="ui-osrm">自動算機車路線公里</label><p class="soft">會把取餐和送餐的座標傳給 Valhalla 公開伺服器，不傳地址文字。Valhalla 失敗時，座標改傳 OSRM 公開伺服器算汽車路線。</p>
 <label class="tick"><input type="checkbox" id="ui-gps">把我現在的位置到店家也算進去</label><p class="soft">會多傳你的位置給算路線的伺服器。沒勾的話，判單只算店家到客人。</p>
-<div class="row"><label>肥單：預估時薪至少<input id="ui-tbig" inputmode="decimal"></label><label>普通：預估時薪至少<input id="ui-tmid" inputmode="decimal"></label></div><p class="soft">低於「普通」就是功德單。預估分鐘＝6＋2.2×真實公里。</p>
+<div class="row"><label>肥單：預估時薪至少<input id="ui-tbig" inputmode="decimal"></label><label>普通：預估時薪至少<input id="ui-tmid" inputmode="decimal"></label></div><p class="soft">282＝每分鐘 4.70、250.2＝每分鐘 4.17，低於「普通」是棄單。判單分鐘＝6＋2.2×公里＋雷點分鐘。</p><label class="tick"><input type="checkbox" id="ui-sgon" checked>套熊貓倍率（跑 Uber 要取消勾）</label><label for="ui-surge">熊貓倍率表</label><textarea id="ui-surge" rows="6"></textarea><p id="ui-surgemsg" class="soft"></p><button id="ui-surgedef" class="ghost">倍率表回預設</button>
 <div class="row"><button id="ui-demo" class="ghost">用範例圖試讀</button></div></details>
 <details><summary>暫存紀錄</summary><p class="soft">只存在這台手機，超過 24 小時會在下次開啟時刪除。</p><div id="ui-recs"></div>
 <div class="row"><button id="ui-copy" class="ghost">複製全部</button><button id="ui-wipe" class="ghost">清空</button></div></details>
@@ -99,7 +100,33 @@ function order(t){t=t.normalize('NFKC');const i=t.search(/每單收入|夾單訂
 function dist(a,b){return Math.hypot((a.lat-b.lat)*110.77,(a.lon-b.lon)*101.6)}
 const LAW={base:47.1,hour:256.25};
 function due(min){return Math.max(LAW.base,Math.round(min*LAW.hour/60*100)/100)}
-function grade(inc,km,big,mid){const min=6+2.2*km,rate=inc*60/min;return{min,rate,level:rate>=big-1e-9?'肥單':rate>=mid-1e-9?'普通':'功德單'}}
+// 以下與 PandaJudge 3.0.61 同一套算法
+const HZ=['上樓','現金','聯絡','警衛登記','商場取餐','醫院學校'];
+function hazards(text){const t=String(text||'').replace(/聯絡客服/g,' ').replace(/(不要|請勿|勿|不用|免|不必|不需|無需|非)[^，,。\s]{0,3}?(打電話|來電|電聯|電話聯絡|聯絡|聯繫|找錢|找零|現金|上樓)/g,' ').replace(/(^|[^特區分個差])別[^，,。\s]{0,3}?(打電話|來電|電聯|電話聯絡|聯絡|聯繫|找錢|找零|現金|上樓)/g,'$1 ');
+  const floor=[...t.matchAll(/樓層\s*[:：]?\s*(\d{1,2})|(^|[^0-9之-])(\d{1,2})\s*樓(?!層)/g)].some(m=>+(m[1]||m[3])>=2);
+  const P=[/上樓|上楼|爬樓|送到樓上|幾樓/,/現金|现金|貨到付款|貨到付現|收現|找錢|找零/,/打電話|來電|電聯|聯絡|聯繫/,/警衛|登記|換證/,/商場|美食街|百貨|購物中心/,/醫院|(大學|高中|國中|國小|學校|校區)(?![南北東西一二三四五六七八九十]{0,2}[路街道])/];
+  return HZ.filter((k,i)=>P[i].test(t)||(i===0&&floor))}
+const SURGE=`2026-12-30 00:00-23:59 1.0
+2026-12-31 16:00-16:59 1.1
+2026-12-31 17:00-19:59 1.25
+2026-12-31 20:00-23:59 1.38
+2027-01-01 00:00-02:59 1.47
+2027-01-01 11:00-12:59 1.1
+2027-01-01 17:00-19:59 1.1
+2027-01-02 11:00-12:59 1.1
+2027-01-02 17:00-19:59 1.1
+2027-01-03 11:00-12:59 1.1
+2027-01-03 17:00-19:59 1.1`;
+function surgeRows(t){const out=[];for(const raw of String(t).split('\n')){const l=raw.trim();if(!l)continue;const m=l.match(/^(\d{4}-\d\d-\d\d)\s+(\d\d?):(\d\d)\s*-\s*(\d\d?):(\d\d)\s+x?(\d(?:\.\d\d?)?)$/);if(!m)return null;const[h1,m1,h2,m2,x]=m.slice(2).map(Number),a=h1*60+m1,b=h2*60+m2;if(h1>23||h2>23||m1>59||m2>59||b<a||x<1||x>3)return null;out.push({day:m[1],a,b,x})}return out.length?out:null}
+function surgeAt(rows,ts){const d=new Date(ts+8*36e5).toISOString(),day=d.slice(0,10),now=+d.slice(11,13)*60+ +d.slice(14,16);return rows.reduce((x,r)=>r.day===day&&now>=r.a&&now<=r.b?Math.max(x,r.x):x,1)}
+function surgeRead(inc,cardMin,rows,ts){const x=surgeAt(rows,ts);if(x<=1||!inc)return{x,judge:inc,line:''};
+  const base=Math.max(LAW.base,cardMin*LAW.hour/60),add=Math.floor(base*x+1e-9)-base,h='倍率段 x'+x,$=v=>'$'+Math.round(v);
+  if(!(cardMin>0))return{x,judge:inc/x,line:h+' 加碼未確認（卡片'+$(inc)+'，用'+$(inc/x)+'判）'};
+  if(Math.abs(inc-base)<=1)return{x,judge:inc,line:h+' 約 +'+$(add)+'（卡片未含，推定）'};
+  if(Math.abs(inc-base*x)<=1)return{x,judge:base,line:h+' 約 +'+$(inc-base)+'（卡片'+$(inc)+'已含，推定；用'+$(base)+'判）'};
+  return{x,judge:inc/x,line:h+' 約 +'+$(add)+'（卡片'+$(inc)+'是否已含未確認；用'+$(inc/x)+'判）'}}
+function useKm(toShop,road,app){if(road==null)return app;return toShop!=null?toShop+road:Math.max(road,app||0)}
+function grade(inc,km,nHz,big,mid){const min=6+2.2*km+5*nHz,rate=inc*60/min;return{min,rate,level:rate>=big-1e-9?'肥單':rate>=mid-1e-9?'普通':'棄單'}}
 /*END*/
 {
 const $=i=>document.getElementById('ui-'+i),el=(t,x,c)=>{const e=document.createElement(t);if(x!=null)e.textContent=x;if(c)e.className=c;return e};
@@ -120,15 +147,32 @@ const num=i=>{const v=parseFloat($(i).value);return v>0?v:0},ls=(k,v)=>{try{if(v
 const recs=()=>{try{return JSON.parse(ls('recs')||'[]').filter(r=>Date.now()-r.t<864e5)}catch(e){return[]}};
 function list(){const a=recs();ls('recs',JSON.stringify(a));$('recs').replaceChildren(...(a.length?a.map(r=>el('div',r.x,'rec')):[el('p','還沒有紀錄。')]))}
 $('osrm').checked=ls('osrm')!=='0';$('gps').checked=ls('gps')==='1';for(const k of['osrm','gps'])$(k).onchange=()=>{ls(k,$(k).checked?'1':'0');if(last)route()};
-const th=()=>{const big=num('tbig')||280,mid=num('tmid')||250;return{big,mid:Math.min(mid,big)}};
-for(const[i,d]of[['tbig',280],['tmid',250]]){$(i).value=ls(i)||d;$(i).oninput=()=>{ls(i,num(i)?String(num(i)):'');summary()}}
+const th=()=>{const big=num('tbig')||282,mid=num('tmid')||250.2;return{big,mid:Math.min(mid,big)}};
+for(const[i,d,old]of[['tbig',282,'280'],['tmid',250.2,'250']]){if(ls(i)===old)ls(i,String(d));$(i).value=ls(i)||d;$(i).oninput=()=>{ls(i,num(i)?String(num(i)):'');summary()}}
+const hzOn=()=>HZ.filter((k,i)=>$('hz'+i).checked),setHz=a=>HZ.forEach((k,i)=>$('hz'+i).checked=a.includes(k));
+let rows=surgeRows(ls('surge')||SURGE)||surgeRows(SURGE);
+$('surge').value=ls('surge')||SURGE;
+$('surge').onchange=()=>{const r=surgeRows($('surge').value);if(r){rows=r;ls('surge',$('surge').value);$('surgemsg').textContent='已套用。';summary()}else $('surgemsg').textContent='格式看不懂，沒有套用。每行：2027-01-01 11:00-12:59 1.1'};
+$('surgedef').onclick=()=>{ls('surge','');rows=surgeRows(SURGE);$('surge').value=SURGE;$('surgemsg').textContent='已回預設。';summary()};
+const sgRows=()=>$('sgon').checked?rows:[];
+$('sgon').checked=ls('sgoff')!=='1';
+$('sgon').onchange=()=>{ls('sgoff',$('sgon').checked?'':'1');summary()};
+for(let i=0;i<HZ.length;i++)$('hz'+i).onchange=()=>summary();
 function verdict(L,inc,km,mi){const v=el('div',null,'plate verdict'),add=(t,c)=>v.append(el('p',t,c));let tag='';
   if($('stk').checked||L.count>2){tag='夾單不判';v.append(el('b',tag));const a=[inc?inc+' 元':'',km?km+' 公里':'',mi?mi+' 分鐘':''].filter(Boolean);add(a.length?'增加量：'+a.join('、'):'填收入和 App 公里可看增加量。');return{v,tag}}
   if(!L.pts&&!inc)return null;const shop=$('shop').value.trim();if(shop)add(shop,'small');
-  const total=L.road==null?null:L.road+(L.toShop||0),g=total==null?null:grade(inc,total,th().big,th().mid);
-  if(total!=null&&!L.hw){tag=inc?g.level:'填收入就判';v.append(el('b',tag));add('真實 '+total.toFixed(1)+' 公里・預估 '+Math.round(g.min)+' 分鐘');if(inc)add(inc+' 元・預估時薪 '+Math.floor(g.rate)+' 元');
-    if(L.toShop==null)add('沒算你到店家那段，實際時薪會更低。','bad');if(L.car)add('這是用汽車路線估的。','bad')}
-  else{v.append(el('b',L.busy?'算路線中…':'未判'));if(!L.busy)add(L.hw?'路線含高速公路，公里不能用。':!L.pts?'需要確認好取餐和送餐兩個地址。':!$('osrm').checked?'要開「自動算機車路線公里」才能判單。':'沒有路線公里。')}
+  const road=L.hw?null:L.road,total=useKm(L.toShop,road,km),hz=hzOn();
+  if(!L.busy&&total>0&&inc){const sg=surgeRead(inc,mi,sgRows(),Date.now()),g=grade(sg.judge,total,hz.length,th().big,th().mid);tag=g.level;
+    const head=el('b',tag==='肥單'?'接｜肥單':tag==='普通'?'慎接｜普通':'棄單');head.style.color=tag==='肥單'?'#1a9e4b':tag==='普通'?'#b98900':'#d33';v.append(head);
+    add('$'+Math.round(sg.judge)+'・'+total.toFixed(1)+' 公里・卡片 '+(mi||'?')+' 分');
+    if(hz.length)add('雷點 '+hz.join('、')+'，共加 '+5*hz.length+' 分');
+    add('判單 '+(Math.round(g.min*10)/10)+' 分　每分鐘賺 $'+(g.rate/60).toFixed(2),'big');
+    const need=m=>m*g.min/60-sg.judge;
+    if(tag==='肥單')add('超過肥單 $'+Math.floor(-need(th().big)+1e-9));else if(tag==='普通')add('離肥單差 $'+Math.ceil(need(th().big)-1e-9));else add('差 $'+Math.max(Math.ceil(need(th().mid)-1e-9),1)+' 才接','bad');
+    add('預估 '+new Date(Date.now()+g.min*6e4).toLocaleTimeString('zh-TW',{hour:'2-digit',minute:'2-digit',hour12:false})+' 送完');
+    if(sg.line)add(sg.line,'warn');
+    if(road==null)add('卡片公里判（'+(L.hw?'路線含高速公路':'沒有路線公里')+'）','bad');else if(L.toShop==null)add('沒定位，路線和 App 公里取遠的判。','soft');if(L.car&&road!=null)add('這是用汽車路線估的。','bad')}
+  else{v.append(el('b',L.busy?'算路線中…':'未判'));if(!L.busy)add(!inc?'填收入就判。':'沒有公里可判。')}
   if(inc){const d=inc-LAW.base;d<-.05?add('低於每單底線 47.1 元，少 '+(-d).toFixed(1)+' 元。','bad'):add('比每單底線 47.1 元多 '+Math.max(0,d).toFixed(1)+' 元。實際超過 '+Math.floor(inc*60/LAW.hour)+' 分鐘，分鐘底線會高過這筆收入。','small')}
   return{v,tag}}
 const osrm=async p=>{const c=new AbortController(),t=setTimeout(()=>c.abort(),7000);try{const r=await fetch('https://router.project-osrm.org/route/v1/driving/'+p.map(x=>x.lon.toFixed(5)+','+x.lat.toFixed(5)).join(';')+'?overview=false',{signal:c.signal,referrerPolicy:'no-referrer'}),j=await r.json();if(j.code!=='Ok'||!j.routes?.length||j.waypoints.some(w=>w.distance>150))throw Error();return j.routes[0].legs.map(l=>l.distance/1000)}finally{clearTimeout(t)}};
@@ -156,16 +200,17 @@ function summary(){const S=$('sum');S.replaceChildren();if(!last)return;const L=
     const r=el('div',null,'row');r.append(a);S.append(r)}
   if(inc&&!multi){const D=el('details');D.append(el('summary','送完後，查有沒有少給'));const l=el('label','接單到完成幾分鐘'),x=el('input'),q=el('p',null,'warn');x.id='ui-act';x.inputMode='decimal';x.value=act;l.append(x);
     const chk=()=>{const a=parseFloat(act);if(!(a>0)){q.textContent='';return}const d=due(a);q.textContent=(inc<d-.05?'低於底線，少 '+(d-inc).toFixed(1)+' 元。':'沒有低於底線，多 '+Math.max(0,inc-d).toFixed(1)+' 元。')+a+' 分鐘的基本報酬至少 '+d.toFixed(1)+' 元。'};x.oninput=()=>{act=x.value;chk()};if(act)D.open=true;D.append(l,q,el('p','請把「收入」改成明細上的基本報酬再比，小費和獎金不算。','soft'));chk();S.append(D)}
-  const b=el('button','存進暫存','ghost');b.onclick=()=>{const t=Date.now(),a=parseFloat(act);const x=[new Date(t).toLocaleString('zh-TW',{hour12:false}),$('shop').value.trim(),inc?'收入 '+inc+' 元':'',km?'App '+km+' 公里':'',mi?'App '+mi+' 分鐘':'',V&&V.tag?'判單：'+V.tag:'',L.road!=null&&!multi?'店家到客人 '+L.road.toFixed(1)+' 公里（'+(L.car?'汽車':'機車')+'）':'',L.toShop!=null?'你到店家 '+L.toShop.toFixed(1)+' 公里':'',a>0?'實際 '+a+' 分鐘，底線 '+due(a).toFixed(1)+' 元':'',...L.rows].filter(Boolean).join('\n');ls('recs',JSON.stringify([{t,x},...recs()]));list();b.textContent=recs().some(r=>r.t===t)?'已存':'無法暫存';b.disabled=true};
+  const b=el('button','存進暫存','ghost');b.onclick=()=>{const t=Date.now(),a=parseFloat(act);const x=[new Date(t).toLocaleString('zh-TW',{hour12:false}),hzOn().length?'雷點：'+hzOn().join('、'):'',inc&&surgeRead(inc,mi,sgRows(),t).line,$('shop').value.trim(),inc?'收入 '+inc+' 元':'',km?'App '+km+' 公里':'',mi?'App '+mi+' 分鐘':'',V&&V.tag?'判單：'+V.tag:'',L.road!=null&&!multi?'店家到客人 '+L.road.toFixed(1)+' 公里（'+(L.car?'汽車':'機車')+'）':'',L.toShop!=null?'你到店家 '+L.toShop.toFixed(1)+' 公里':'',a>0?'實際 '+a+' 分鐘，底線 '+due(a).toFixed(1)+' 元':'',...L.rows].filter(Boolean).join('\n');ls('recs',JSON.stringify([{t,x},...recs()]));list();b.textContent=recs().some(r=>r.t===t)?'已存':'無法暫存';b.disabled=true};
   const r=el('div',null,'row');r.append(b);S.append(r)}
 function fill(o){const n=v=>{const x=parseFloat(v);return x>0?String(x):''};$('q').value=o.addresses.join('\n');$('inc').value=n(o.income);$('km').value=n(o.km);$('min').value=n(o.minutes);$('stk').checked=o.stacked;act=''}
-async function run(){const me=++seq,raw=$('q').value;if(/公里|每單收入|夾單/.test(raw)){const o=order(raw);if(!o.addresses.length){$('msg').textContent='文字裡找不到地址，請手動輸入。';$('edit').open=true;return}fill(o)}
+const autoHz=t=>setHz(hazards(t));
+async function run(){const me=++seq,raw=$('q').value;if(/公里|每單收入|夾單/.test(raw)){const o=order(raw);if(!o.addresses.length){$('msg').textContent='文字裡找不到地址，請手動輸入。';$('edit').open=true;return}autoHz(raw);fill(o)}
   const lines=$('q').value.split('\n').map(s=>s.trim()).filter(s=>s&&!/^樓層/.test(s));if(!lines.length)return;$('again').hidden=true;$('msg').textContent='查詢中…';last=null;$('sum').replaceChildren();
   try{const qs=lines.map(parse),res=await Promise.all(qs.map(async q=>{if(q.err)return[];const d=await load(shard(q.road)),g=lookup(d,q);g.road=Object.hasOwn(d,q.road);return g}));if(me!==seq)return;draw(lines,qs,res);
     const ok=res.length>1&&res.every(g=>g.length===1);last={count:res.length,pts:ok?res.map(g=>g[0]):null,rows:lines.map((l,i)=>(i?'送：':'取：')+(res[i].length===1?show(res[i][0].a)+' ('+res[i][0].lat.toFixed(6)+', '+res[i][0].lon.toFixed(6)+')':l+(res[i].length?'（多個點位，未確認）':'（查無門牌）')))};
     $('msg').textContent='請核對號碼跟訂單一樣。';if(!ok)$('edit').open=true;summary();route()}catch(x){if(me===seq)fail('查詢失敗，請檢查網路。'+x.message,run)}}
 $('go').onclick=run;for(const i of['inc','km','min'])$(i).oninput=summary;
-function useText(t){if(!t.trim()){$('msg').textContent='剪貼簿沒有圖或文字，請改按「選接單截圖」。';$('edit').open=true;return}$('q').value=t;$('shop').value='';$('stk').checked=false;act='';for(const i of['inc','km','min'])$(i).value='';run()}
+function useText(t){if(!t.trim()){$('msg').textContent='剪貼簿沒有圖或文字，請改按「選接單截圖」。';$('edit').open=true;return}$('q').value=t;$('shop').value='';$('stk').checked=false;act='';for(const i of['inc','km','min'])$(i).value='';autoHz(t);run()}
 $('paste').onclick=async()=>{try{if(navigator.clipboard.read){for(const it of await navigator.clipboard.read()){const im=it.types.find(x=>x.startsWith('image/'));if(im)return shot(await it.getType(im));if(it.types.includes('text/plain'))return useText(await(await it.getType('text/plain')).text())}return useText('')}useText(await navigator.clipboard.readText())}catch(e){fail('讀不到剪貼簿，請按「貼上」允許，或改按「選接單截圖」。',()=>$('paste').onclick())}};
 document.addEventListener('paste',e=>{const f=[...(e.clipboardData?.files||[])].find(f=>f.type.startsWith('image/'));if(f){e.preventDefault();shot(f)}});
 $('demo').onclick=()=>{let b;try{b=atob($('demodata').textContent)}catch(e){return fail('範例圖沒下載完整（index.html 後段），按重試重新載入網頁。',()=>location.reload())}const a=new Uint8Array(b.length);for(let i=0;i<b.length;i++)a[i]=b.charCodeAt(i);shot(new Blob([a],{type:'image/png'}));scrollTo(0,0)};
@@ -240,15 +285,15 @@ async function readShot(file){const P=await picture(file);await paint();const L=
     km=((await ocr(crop(P.c,r+8,y0+h/4,Math.min(W-r-8,W*.2),h*3/4+4,1,gray),'7','0123456789.()')).match(/\d+\.\d+|\d+/)||[])[0]||''}
   const t=body.normalize('NFKC').split('\n').map(s=>s.trim()).filter(Boolean),first=o.addresses[0],k=first?t.indexOf(first):-1;
   const shop=k>0&&!/分鐘|收入|公里|\$/.test(t[k-1])?t[k-1].replace(/([\u4e00-\u9fff]) (?=[\u4e00-\u9fff])/g,'$1'):'';
-  return{income:income||o.income,km:km||o.km,minutes:o.minutes,stacked:o.stacked,addresses:o.addresses.map(x=>x.replace(/^\s*[(（].{0,4}?[)）].{0,3}?(?=[臺台]中市)/,'').replace(/([\d號])[\s,.，]+(4\d{2}(?:\d{2,3})?)[\s,.，]+(?=Taichung|[臺台]中市)/,'$1 , $2, ')),shop}}
-async function shot(file){const me=++seq;last=null;act='';for(const i of['q','shop','inc','km','min']){$(i).value='';$(i).classList.remove('miss')}$('stk').checked=false;$('sum').replaceChildren();$('out').replaceChildren();
+  return{income:income||o.income,km:km||o.km,minutes:o.minutes,stacked:o.stacked,hz:hazards(body),addresses:o.addresses.map(x=>x.replace(/^\s*[(（].{0,4}?[)）].{0,3}?(?=[臺台]中市)/,'').replace(/([\d號])[\s,.，]+(4\d{2}(?:\d{2,3})?)[\s,.，]+(?=Taichung|[臺台]中市)/,'$1 , $2, ')),shop}}
+async function shot(file){const me=++seq;last=null;act='';for(const i of['q','shop','inc','km','min']){$(i).value='';$(i).classList.remove('miss')}$('stk').checked=false;setHz([]);$('sum').replaceChildren();$('out').replaceChildren();
   const t0=performance.now();onp=(m,f)=>say(m||'讀截圖中…',f);$('again').hidden=true;say(ready?'讀截圖中…':'等辨識檔好了就開始讀（看上面狀態）…',null);
-  try{const o=await readShot(file);if(me!==seq)return;onp=null;$('bar').hidden=true;const sec=((performance.now()-t0)/1000).toFixed(1);fill(o);$('shop').value=o.shop;$('edit').open=true;
+  try{const o=await readShot(file);if(me!==seq)return;onp=null;$('bar').hidden=true;const sec=((performance.now()-t0)/1000).toFixed(1);fill(o);$('shop').value=o.shop;setHz(o.hz);$('edit').open=true;
     const miss=[['inc','金額',$('inc').value],['km','App 公里',$('km').value],['min','App 分鐘',$('min').value],['q','地址',o.addresses.length>1]].filter(m=>!m[2]);for(const m of miss)$(m[0]).classList.add('miss');
     const note=miss.length?'沒讀到：'+miss.map(m=>m[1]).join('、')+'。點紅框欄位補上。':'讀完了（'+sec+' 秒），請核對金額和門牌號碼。';
     if(o.addresses.length)await run();else summary();$('msg').textContent=note}
   catch(e){if(me===seq){onp=null;$('bar').hidden=true;fail('這張讀不了：'+(e&&e.message||'不明原因')+'。可重試、重選或手動輸入。',()=>shot(file));$('edit').open=true}}}
-$('clear').onclick=()=>{$('again').hidden=true;seq++;onp=null;$('bar').hidden=true;for(const i of['q','shop','inc','km','min']){$(i).value='';$(i).classList.remove('miss')}$('stk').checked=false;act='';last=null;$('sum').replaceChildren();$('out').replaceChildren();$('msg').textContent='請停車後再操作。';$('edit').open=true};
+$('clear').onclick=()=>{$('again').hidden=true;seq++;onp=null;$('bar').hidden=true;for(const i of['q','shop','inc','km','min']){$(i).value='';$(i).classList.remove('miss')}$('stk').checked=false;setHz([]);act='';last=null;$('sum').replaceChildren();$('out').replaceChildren();$('msg').textContent='請停車後再操作。';$('edit').open=true};
 $('copy').onclick=async()=>{try{await navigator.clipboard.writeText(recs().map(r=>r.x).join('\n\n'));$('copy').textContent='已複製'}catch(e){$('copy').textContent='請長按文字複製'}};$('wipe').onclick=()=>{ls('recs','[]');list()};list();
 function fromHash(){if(!location.hash.startsWith('#t='))return;let t='';try{t=decodeURIComponent(location.hash.slice(3).replace(/\+/g,' '))}catch(e){}history.replaceState(null,'',location.pathname);if(t){$('clear').onclick();$('q').value=t;run()}}
 // ?amt=&km=&min=&from=&to=&stk=1（# 開頭也收，# 後面的內容不會送到網站伺服器）
