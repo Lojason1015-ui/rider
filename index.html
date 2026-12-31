@@ -18,7 +18,7 @@ textarea,input:not([type=checkbox]){display:block;width:100%;min-height:46px;fon
 .item{border-top:2px solid var(--line);padding:10px 0}.plate{background:var(--plate);color:#fff;border-radius:10px;padding:16px;margin:8px 0;box-shadow:inset 0 0 0 3px var(--plate),inset 0 0 0 5px #fff}
 .plate b{display:block;font-size:28px;line-height:1.25;font-weight:900}.plate .btn{background:#fff;color:#00593b;border-color:#fff}.verdict b{font-size:44px}.verdict p{font-size:19px;font-weight:700}.verdict .small{font-size:15px;font-weight:400}.plate .bad{background:#fff;color:#a3260f;font-weight:700;padding:6px 10px;border-radius:6px}
 details{border-top:2px solid var(--line);padding:8px 0}summary{min-height:44px;padding-top:8px;font-weight:700}.rec{border-top:1px solid var(--line);padding:10px 0;white-space:pre-line}
-</style></head><body data-v="1230b">
+</style></head><body data-v="1231a">
 <header><h1>騎士查門牌</h1></header>
 <section>
 <div id="ui-ocr" role="status" data-s="wait"><span id="ui-ocrt">辨識檔：檢查中…</span><button id="ui-ocrgo" class="ghost" hidden>重試</button><progress id="ui-ocrbar" max="1" hidden></progress></div>
@@ -34,7 +34,7 @@ function tick(){if(window.booted)return;var n=Math.round((Date.now()-t0)/1000);
   if(!/[?&]r=/.test(location.search))return again();
   show('bad','index.html 只下載到一半（主程式沒收到）。按重試；一直這樣就把這行回給我',true)}
 addEventListener('DOMContentLoaded',function(){setTimeout(tick,300)});setTimeout(tick,3000)})()</script><div class="row"><label class="btn">選接單截圖<input type="file" id="ui-shot" accept="image/*" hidden></label><button id="ui-paste" class="ghost">貼上截圖或文字</button><button id="ui-clear" class="ghost">清除</button></div>
-<p class="soft">截圖只在這台手機辨識，不上傳、不保存。第一次開頁會下載約 6 MB 辨識檔，之後由瀏覽器暫存。目前只用熊貓接單畫面測過。版本 12/30</p>
+<p class="soft">截圖只在這台手機辨識，不上傳、不保存。第一次開頁會下載約 6 MB 辨識檔，之後由瀏覽器暫存。目前只用熊貓接單畫面測過。版本 12/31</p>
 <p id="ui-msg" class="soft" role="status">請停車後再操作。</p><button id="ui-again" class="ghost" hidden>重試</button><progress id="ui-bar" max="1" hidden style="width:100%"></progress></section>
 <section id="ui-sum" style="padding-top:0" aria-live="polite"></section>
 <section><details id="ui-edit" open><summary>讀到的內容（點欄位可改）</summary>
@@ -62,16 +62,16 @@ const CODE={};'中區 東區 南區 西區 北區 西屯區 南屯區 北屯區 
 const DRE=new RegExp(Object.values(ZIP).sort((a,b)=>b.length-a.length).join('|'));
 const D='〇一二三四五六七八九';
 function cn(s){if(!/[十百]/.test(s))return [...s].map(c=>D.indexOf(c)).join('');let t=0,n=0;for(const c of s){if(c==='百'){t+=(n||1)*100;n=0}else if(c==='十'){t+=(n||1)*10;n=0}else n=D.indexOf(c)}return String(t+n)}
-function norm(s){return String(s||'').normalize('NFKC').replace(/臺/g,'台').replace(/[‐‑‒–—−]/g,'-').replace(/[\s"]/g,'').replace(/(\d)-(?=\d)/g,'$1之').replace(/[〇一二三四五六七八九十百]+(?=街|路|段|巷|弄|號)/g,cn)}
+function norm(s){return String(s||'').normalize('NFKC').replace(/臺/g,'台').replace(/[‐‑‒–—−]/g,'-').replace(/[\s"]/g,'').replace(/[〇一二三四五六七八九十百]+(?=街|路|段|巷|弄|號|[之-][〇一二三四五六七八九十百0-9])|(?<=[0-9號]之|[0-9]-)[〇一二三四五六七八九十百]+/g,cn).replace(/(\d)-(?=\d)/g,'$1之')}
 const EN={'taiwan':'台灣大道','xitun':'西屯路','wenxin':'文心路','henan':'河南路','dadun':'大墩路','taiyuan':'太原路','chongde':'崇德路','gongyi':'公益路','beitun':'北屯路'};
 function english(s){
   if(/[\u4e00-\u9fff](路|街|道)/.test(s))return s;
-  const r=s.match(/([A-Za-z]+)\s*(?:Rd|Road|Blvd|Boulevard)\b\.?/i);if(!r)return s;
+  const r=s.match(/([A-Za-z]+)\s*(?:Rd|Road|Blvd|Boulevard)\b\.?/i);if(!r)return /[A-Za-z]\s+(St|Street|Ave|Avenue)\b/i.test(s)?null:s;
   const name=EN[r[1].toLowerCase()];if(!name)return null;
   const g=x=>(s.match(x)||[])[1];
-  const n=g(/No\.?\s*(\d+(?:-\d+)?)/i)||g(/^\s*(\d+(?:-\d+)?)\s*號?\s*,/)||g(/(?:Rd|Road|Blvd|Boulevard)\.?\s*,?\s*(\d+(?:-\d+)?)/i);
+  const n=g(/No\.?\s*(\d+(?:[-之]\d+)?)/i)||g(/^\s*(\d+(?:[-之]\d+)?)\s*號?\s*,/)||g(/(?:Rd|Road|Blvd|Boulevard)\.?\s*,?\s*(\d+(?:[-之]\d+)?)/i)||g(/^\s*(?!4\d\d(?:\d{2,3})?\s*[A-Za-z])(\d+(?:[-之]\d+)?)\s*號?\s*(?=[A-Za-z]+\s*(?:Rd|Road|Blvd|Boulevard)\b)/i);
   if(!n)return null;
-  const sec=g(/Sec(?:tion|\.)?\s*(\d+)/i),la=g(/Lane\s*(\d+)/i),al=g(/(?:Alley|Aly\.?)\s*(\d+)/i),z=g(/,\s*(4\d\d)\d{0,3}\b/);
+  const sec=g(/Sec(?:tion|\.)?\s*(\d+)/i),la=g(/(?:Lane|Ln\.?)\s*(\d+(?:[-之]\d+)?)/i),al=g(/(?:Alley|Aly\.?)\s*(\d+(?:[-之]\d+)?)/i),z=g(/,\s*(4\d\d)\d{0,3}\b/);
   return (z||'')+'台中市'+name+(sec?sec+'段':'')+(la?la+'巷':'')+(al?al+'弄':'')+n+'號';
 }
 const ARE=/^(.+?)(?:(\d+(?:之\d+)?)巷)?(?:(\d+(?:之\d+)?)弄)?(臨|附)?(\d+(?:之\d+)*[A-Z]?)(?:號(?:之(\d+)(?![\d樓]))?(.*))?$/;
