@@ -18,7 +18,7 @@ textarea,input:not([type=checkbox]){display:block;width:100%;min-height:46px;fon
 .item{border-top:2px solid var(--line);padding:10px 0}.plate{background:var(--plate);color:#fff;border-radius:10px;padding:16px;margin:8px 0;box-shadow:inset 0 0 0 3px var(--plate),inset 0 0 0 5px #fff}
 .plate b{display:block;font-size:28px;line-height:1.25;font-weight:900}.plate .btn{background:#fff;color:#00593b;border-color:#fff}.verdict b{font-size:44px}.verdict p{font-size:19px;font-weight:700}.verdict .small{font-size:15px;font-weight:400}.plate .bad{background:#fff;color:#a3260f;font-weight:700;padding:6px 10px;border-radius:6px}
 details{border-top:2px solid var(--line);padding:8px 0}summary{min-height:44px;padding-top:8px;font-weight:700}.rec{border-top:1px solid var(--line);padding:10px 0;white-space:pre-line}
-</style></head><body data-v="1231a">
+</style></head><body data-v="1231b">
 <header><h1>騎士查門牌</h1></header>
 <section>
 <div id="ui-ocr" role="status" data-s="wait"><span id="ui-ocrt">辨識檔：檢查中…</span><button id="ui-ocrgo" class="ghost" hidden>重試</button><progress id="ui-ocrbar" max="1" hidden></progress></div>
@@ -34,7 +34,7 @@ function tick(){if(window.booted)return;var n=Math.round((Date.now()-t0)/1000);
   if(!/[?&]r=/.test(location.search))return again();
   show('bad','index.html 只下載到一半（主程式沒收到）。按重試；一直這樣就把這行回給我',true)}
 addEventListener('DOMContentLoaded',function(){setTimeout(tick,300)});setTimeout(tick,3000)})()</script><div class="row"><label class="btn">選接單截圖<input type="file" id="ui-shot" accept="image/*" hidden></label><button id="ui-paste" class="ghost">貼上截圖或文字</button><button id="ui-clear" class="ghost">清除</button></div>
-<p class="soft">截圖只在這台手機辨識，不上傳、不保存。第一次開頁會下載約 6 MB 辨識檔，之後由瀏覽器暫存。目前只用熊貓接單畫面測過。版本 12/31</p>
+<p class="soft">截圖只在這台手機辨識，不上傳、不保存。第一次開頁會下載約 6 MB 辨識檔，之後由瀏覽器暫存。目前只用熊貓接單畫面測過。版本 12/31-2</p>
 <p id="ui-msg" class="soft" role="status">請停車後再操作。</p><button id="ui-again" class="ghost" hidden>重試</button><progress id="ui-bar" max="1" hidden style="width:100%"></progress></section>
 <section id="ui-sum" style="padding-top:0" aria-live="polite"></section>
 <section><details id="ui-edit" open><summary>讀到的內容（點欄位可改）</summary>
@@ -62,7 +62,7 @@ const CODE={};'中區 東區 南區 西區 北區 西屯區 南屯區 北屯區 
 const DRE=new RegExp(Object.values(ZIP).sort((a,b)=>b.length-a.length).join('|'));
 const D='〇一二三四五六七八九';
 function cn(s){if(!/[十百]/.test(s))return [...s].map(c=>D.indexOf(c)).join('');let t=0,n=0;for(const c of s){if(c==='百'){t+=(n||1)*100;n=0}else if(c==='十'){t+=(n||1)*10;n=0}else n=D.indexOf(c)}return String(t+n)}
-function norm(s){return String(s||'').normalize('NFKC').replace(/臺/g,'台').replace(/[‐‑‒–—−]/g,'-').replace(/[\s"]/g,'').replace(/[〇一二三四五六七八九十百]+(?=街|路|段|巷|弄|號|[之-][〇一二三四五六七八九十百0-9])|(?<=[0-9號]之|[0-9]-)[〇一二三四五六七八九十百]+/g,cn).replace(/(\d)-(?=\d)/g,'$1之')}
+function norm(s){return String(s||'').normalize('NFKC').replace(/臺/g,'台').replace(/[‐‑‒–—−]/g,'-').replace(/[\s"]/g,'').replace(/[〇一二三四五六七八九十百]+(?=街|路|段|巷|弄|號|[之-][〇一二三四五六七八九十百0-9])/g,cn).replace(/([0-9號]之|[0-9]-)([〇一二三四五六七八九十百]+)/g,(m,a,n)=>a+cn(n)).replace(/(\d)-(?=\d)/g,'$1之')}
 const EN={'taiwan':'台灣大道','xitun':'西屯路','wenxin':'文心路','henan':'河南路','dadun':'大墩路','taiyuan':'太原路','chongde':'崇德路','gongyi':'公益路','beitun':'北屯路'};
 function english(s){
   if(/[\u4e00-\u9fff](路|街|道)/.test(s))return s;
@@ -102,10 +102,14 @@ const LAW={base:47.1,hour:256.25};
 function due(min){return Math.max(LAW.base,Math.round(min*LAW.hour/60*100)/100)}
 // 以下與 PandaJudge 3.0.61 同一套算法
 const HZ=['上樓','現金','聯絡','警衛登記','商場取餐','醫院學校'];
+// 備註寫放管理室／外送桌／不用上樓／不用打電話＝不算上樓（跟手機版同規則）；明講送上樓才算。不用 lookbehind，舊 iPhone 不支援
+function stairsExempt(text){const t=String(text||'').replace(/([\u4e00-\u9fff])[ \t]+(?=[\u4e00-\u9fff])/g,'$1');
+  if(/上樓|上楼|爬樓|送到樓上/.test(t.replace(/(不用|不要|不必|免|勿)(上樓|上楼|爬樓|送到樓上)/g,'')))return false;
+  return/放(在|置|到|至)?[^，,。\s]{0,4}?管理室|管理室(代收|簽收|收)|外送桌|(不用|不要|請勿|勿|免|不必)[^，,。\s]{0,3}?(打電話|來電|電聯|上樓|上楼)/.test(t)}
 function hazards(text){const t=String(text||'').replace(/聯絡客服/g,' ').replace(/(不要|請勿|勿|不用|免|不必|不需|無需|非)[^，,。\s]{0,3}?(打電話|來電|電聯|電話聯絡|聯絡|聯繫|找錢|找零|現金|上樓)/g,' ').replace(/(^|[^特區分個差])別[^，,。\s]{0,3}?(打電話|來電|電聯|電話聯絡|聯絡|聯繫|找錢|找零|現金|上樓)/g,'$1 ');
   const floor=[...t.matchAll(/樓層\s*[:：]?\s*(\d{1,2})|(^|[^0-9之-])(\d{1,2})\s*樓(?!層)/g)].some(m=>+(m[1]||m[3])>=2);
   const P=[/上樓|上楼|爬樓|送到樓上|幾樓/,/現金|现金|貨到付款|貨到付現|收現|找錢|找零/,/打電話|來電|電聯|聯絡|聯繫/,/警衛|登記|換證/,/商場|美食街|百貨|購物中心/,/醫院|(大學|高中|國中|國小|學校|校區)(?![南北東西一二三四五六七八九十]{0,2}[路街道])/];
-  return HZ.filter((k,i)=>P[i].test(t)||(i===0&&floor))}
+  return HZ.filter((k,i)=>(i!==0||!stairsExempt(text))&&(P[i].test(t)||(i===0&&floor)))}
 const SURGE=`2026-12-30 00:00-23:59 1.0
 2026-12-31 16:00-16:59 1.1
 2026-12-31 17:00-19:59 1.25
