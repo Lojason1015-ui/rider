@@ -18,7 +18,7 @@ textarea,input:not([type=checkbox]){display:block;width:100%;min-height:46px;fon
 .item{border-top:2px solid var(--line);padding:10px 0}.plate{background:var(--plate);color:#fff;border-radius:10px;padding:16px;margin:8px 0;box-shadow:inset 0 0 0 3px var(--plate),inset 0 0 0 5px #fff}
 .plate b{display:block;font-size:28px;line-height:1.25;font-weight:900}.plate .btn{background:#fff;color:#00593b;border-color:#fff}.verdict b{font-size:44px}.verdict p{font-size:19px;font-weight:700}.verdict .small{font-size:15px;font-weight:400}.plate .bad{background:#fff;color:#a3260f;font-weight:700;padding:6px 10px;border-radius:6px}
 details{border-top:2px solid var(--line);padding:8px 0}summary{min-height:44px;padding-top:8px;font-weight:700}.rec{border-top:1px solid var(--line);padding:10px 0;white-space:pre-line}
-</style></head><body data-v="1231c">
+</style></head><body data-v="1231d">
 <header><h1>騎士查門牌</h1></header>
 <section>
 <div id="ui-ocr" role="status" data-s="wait"><span id="ui-ocrt">辨識檔：檢查中…</span><button id="ui-ocrgo" class="ghost" hidden>重試</button><progress id="ui-ocrbar" max="1" hidden></progress></div>
@@ -34,7 +34,7 @@ function tick(){if(window.booted)return;var n=Math.round((Date.now()-t0)/1000);
   if(!/[?&]r=/.test(location.search))return again();
   show('bad','index.html 只下載到一半（主程式沒收到）。按重試；一直這樣就把這行回給我',true)}
 addEventListener('DOMContentLoaded',function(){setTimeout(tick,300)});setTimeout(tick,3000)})()</script><div class="row"><label class="btn">選接單截圖<input type="file" id="ui-shot" accept="image/*" hidden></label><button id="ui-paste" class="ghost">貼上截圖或文字</button><button id="ui-clear" class="ghost">清除</button></div>
-<p class="soft">截圖只在這台手機辨識，不上傳、不保存。第一次開頁會下載約 6 MB 辨識檔，之後由瀏覽器暫存。目前只用熊貓接單畫面測過。版本 12/31-3</p>
+<p class="soft">截圖只在這台手機辨識，不上傳、不保存。第一次開頁會下載約 6 MB 辨識檔，之後由瀏覽器暫存。目前只用熊貓接單畫面測過。版本 12/31-4</p>
 <p id="ui-msg" class="soft" role="status">請停車後再操作。</p><button id="ui-again" class="ghost" hidden>重試</button><progress id="ui-bar" max="1" hidden style="width:100%"></progress></section>
 <section id="ui-sum" style="padding-top:0" aria-live="polite"></section>
 <section><details id="ui-edit" open><summary>讀到的內容（點欄位可改）</summary>
@@ -50,6 +50,7 @@ addEventListener('DOMContentLoaded',function(){setTimeout(tick,300)});setTimeout
 <label class="tick"><input type="checkbox" id="ui-osrm">自動算機車路線公里</label><p class="soft">會把取餐和送餐的座標傳給 Valhalla 公開伺服器，不傳地址文字。Valhalla 失敗時，座標改傳 OSRM 公開伺服器算汽車路線。</p>
 <label class="tick"><input type="checkbox" id="ui-gps">把我現在的位置到店家也算進去</label><p class="soft">會多傳你的位置給算路線的伺服器。沒勾的話，判單只算店家到客人。</p>
 <div class="row"><label>肥單：預估時薪至少<input id="ui-tbig" inputmode="decimal"></label><label>普通：預估時薪至少<input id="ui-tmid" inputmode="decimal"></label></div><p class="soft">282＝每分鐘 4.70、250.2＝每分鐘 4.17，低於「普通」是棄單。判單分鐘＝6＋2.2×公里＋雷點分鐘。</p><label class="tick"><input type="checkbox" id="ui-sgon" checked>套熊貓倍率（跑 Uber 要取消勾）</label><label for="ui-surge">熊貓倍率表</label><textarea id="ui-surge" rows="6"></textarea><p id="ui-surgemsg" class="soft"></p><button id="ui-surgedef" class="ghost">倍率表回預設</button>
+<label for="ui-zones">危險區清單（改了馬上生效）</label><textarea id="ui-zones" rows="6"></textarea><button id="ui-zonesdef" class="ghost">危險區回預設</button>
 <div class="row"><button id="ui-demo" class="ghost">用範例圖試讀</button></div></details>
 <details><summary>暫存紀錄</summary><p class="soft">只存在這台手機，超過 24 小時會在下次開啟時刪除。</p><div id="ui-recs"></div>
 <div class="row"><button id="ui-copy" class="ghost">複製全部</button><button id="ui-wipe" class="ghost">清空</button></div></details>
@@ -101,6 +102,18 @@ function dist(a,b){return Math.hypot((a.lat-b.lat)*110.77,(a.lon-b.lon)*101.6)}
 const LAW={base:47.1,hour:256.25};
 function due(min){return Math.max(LAW.base,Math.round(min*LAW.hour/60*100)/100)}
 // 以下與 PandaJudge 3.0.61 同一套算法
+const ZONES=['# 一行一個： 名稱=區:路名,路名（區可以不填；# 開頭不算）','水湳封路=西屯區:中科路,凱旋,敦化路,大鵬路,經貿,啟航路,僑大八街','崇德塞車=北屯區:崇德路','漢神洲際=:漢神洲際'].join('\n');
+// 與 PandaJudge 3.0.67 同規則：第一行地址是取餐，其餘送餐；只提示不改判單
+function zoneWarn(list,shop,addrs){const pick=[],drop=[];
+  for(const raw of String(list||'').split('\n')){const l=raw.replace(/：/g,':').replace(/，/g,',').replace(/＝/g,'=').trim(),eq=l.indexOf('='),co=l.indexOf(':');
+    if(l[0]==='#'||eq<0||co<eq)continue;
+    const name=l.slice(0,eq),area=l.slice(eq+1,co);
+    for(const k of l.slice(co+1).split(',').map(x=>x.trim()).filter(Boolean)){
+      const hit=a=>!!a&&a.includes(k)&&(!area||a.includes(area));
+      if(!pick.includes(name)&&(hit(addrs[0])||(!area&&String(shop||'').includes(k))))pick.push(name);
+      if(!drop.includes(name)&&addrs.slice(1).some(hit))drop.push(name)}}
+  return[pick.length?'⚠️危險區 取餐：'+pick.join('、'):'',drop.length?'⚠️危險區 送餐：'+drop.join('、'):''].filter(Boolean).join('\n')}
+//zone-end
 const HZ=['上樓','現金','聯絡','警衛登記','商場取餐','醫院學校'];
 // 備註寫放管理室／外送桌／不用上樓／不用打電話＝不算上樓（跟手機版同規則）；明講送上樓才算。不用 lookbehind，舊 iPhone 不支援
 function stairsExempt(text){const t=String(text||'').replace(/([\u4e00-\u9fff])[ \t]+(?=[\u4e00-\u9fff])/g,'$1');
@@ -161,6 +174,9 @@ $('surgedef').onclick=()=>{ls('surge','');rows=surgeRows(SURGE);$('surge').value
 const sgRows=()=>$('sgon').checked?rows:[];
 $('sgon').checked=ls('sgoff')!=='1';
 $('sgon').onchange=()=>{ls('sgoff',$('sgon').checked?'':'1');summary()};
+$('zones').value=ls('zones')??ZONES;
+$('zones').oninput=()=>{ls('zones',$('zones').value);summary()};
+$('zonesdef').onclick=()=>{ls('zones',ZONES);$('zones').value=ZONES;summary()};
 for(let i=0;i<HZ.length;i++)$('hz'+i).onchange=()=>summary();
 function verdict(L,inc,km,mi){const v=el('div',null,'plate verdict'),add=(t,c)=>v.append(el('p',t,c));let tag='';
   if($('stk').checked||L.count>2){tag='夾單不判';v.append(el('b',tag));const a=[inc?inc+' 元':'',km?km+' 公里':'',mi?mi+' 分鐘':''].filter(Boolean);add(a.length?'增加量：'+a.join('、'):'填收入和 App 公里可看增加量。');return{v,tag}}
@@ -193,6 +209,7 @@ async function route(){const L=last,me=seq;if(!L||!L.pts)return;L.road=null;L.to
   if(me!==seq)return;if(pos)L.toShop=g.shift();L.road=g.reduce((a,b)=>a+b,0);L.car=car;L.note=[warn,bad].filter(Boolean).join(' ');L.busy=false;
   summary()}
 function summary(){const S=$('sum');S.replaceChildren();if(!last)return;const L=last,inc=num('inc'),km=num('km'),mi=num('min'),multi=$('stk').checked||L.count>2,V=verdict(L,inc,km,mi);if(V)S.append(V.v);
+  const Z=zoneWarn($('zones').value,$('shop').value,$('q').value.split('\n').map(s=>s.trim()).filter(s=>s&&!/^樓層/.test(s)));if(Z)for(const t of Z.split('\n'))(V?V.v:S).append(el('p',t,'warn big'));
   if(!L.pts){if(L.count>1)S.append(el('p','有地址還沒確認，所以不算距離。','warn'))}
   else{
     if(L.road!=null&&!multi){S.append(el('p','店家到客人 '+L.road.toFixed(1)+' 公里（'+(L.car?'汽車':'機車')+'路線）','big'));
