@@ -18,7 +18,7 @@ textarea,input:not([type=checkbox]){display:block;width:100%;min-height:46px;fon
 .item{border-top:2px solid var(--line);padding:10px 0}.plate{background:var(--plate);color:#fff;border-radius:10px;padding:16px;margin:8px 0;box-shadow:inset 0 0 0 3px var(--plate),inset 0 0 0 5px #fff}
 .plate b{display:block;font-size:28px;line-height:1.25;font-weight:900}.plate .btn{background:#fff;color:#00593b;border-color:#fff}.verdict b{font-size:44px}.verdict p{font-size:19px;font-weight:700}.verdict .small{font-size:15px;font-weight:400}.plate .bad{background:#fff;color:#a3260f;font-weight:700;padding:6px 10px;border-radius:6px}
 details{border-top:2px solid var(--line);padding:8px 0}summary{min-height:44px;padding-top:8px;font-weight:700}.rec{border-top:1px solid var(--line);padding:10px 0;white-space:pre-line}
-</style></head><body data-v="1231d">
+</style></head><body data-v="0101a">
 <header><h1>騎士查門牌</h1></header>
 <section>
 <div id="ui-ocr" role="status" data-s="wait"><span id="ui-ocrt">辨識檔：檢查中…</span><button id="ui-ocrgo" class="ghost" hidden>重試</button><progress id="ui-ocrbar" max="1" hidden></progress></div>
@@ -34,7 +34,7 @@ function tick(){if(window.booted)return;var n=Math.round((Date.now()-t0)/1000);
   if(!/[?&]r=/.test(location.search))return again();
   show('bad','index.html 只下載到一半（主程式沒收到）。按重試；一直這樣就把這行回給我',true)}
 addEventListener('DOMContentLoaded',function(){setTimeout(tick,300)});setTimeout(tick,3000)})()</script><div class="row"><label class="btn">選接單截圖<input type="file" id="ui-shot" accept="image/*" hidden></label><button id="ui-paste" class="ghost">貼上截圖或文字</button><button id="ui-clear" class="ghost">清除</button></div>
-<p class="soft">截圖只在這台手機辨識，不上傳、不保存。第一次開頁會下載約 6 MB 辨識檔，之後由瀏覽器暫存。目前只用熊貓接單畫面測過。版本 12/31-4</p>
+<p class="soft">截圖只在這台手機辨識，不上傳、不保存。第一次開頁會下載約 6 MB 辨識檔，之後由瀏覽器暫存。目前只用熊貓接單畫面測過。版本 1/1-1</p>
 <p id="ui-msg" class="soft" role="status">請停車後再操作。</p><button id="ui-again" class="ghost" hidden>重試</button><progress id="ui-bar" max="1" hidden style="width:100%"></progress></section>
 <section id="ui-sum" style="padding-top:0" aria-live="polite"></section>
 <section><details id="ui-edit" open><summary>讀到的內容（點欄位可改）</summary>
@@ -102,10 +102,18 @@ function dist(a,b){return Math.hypot((a.lat-b.lat)*110.77,(a.lon-b.lon)*101.6)}
 const LAW={base:47.1,hour:256.25};
 function due(min){return Math.max(LAW.base,Math.round(min*LAW.hour/60*100)/100)}
 // 以下與 PandaJudge 3.0.61 同一套算法
-const ZONES=['# 一行一個： 名稱=區:路名,路名（區可以不填；# 開頭不算）','水湳封路=西屯區:中科路,凱旋,敦化路,大鵬路,經貿,啟航路,僑大八街','崇德塞車=北屯區:崇德路','漢神洲際=:漢神洲際'].join('\n');
-// 與 PandaJudge 3.0.67 同規則：第一行地址是取餐，其餘送餐；只提示不改判單
-function zoneWarn(list,shop,addrs){const pick=[],drop=[];
-  for(const raw of String(list||'').split('\n')){const l=raw.replace(/：/g,':').replace(/，/g,',').replace(/＝/g,'=').trim(),eq=l.indexOf('='),co=l.indexOf(':');
+const ZONES=['# 一行一個： 名稱=區:路名,路名 @到期時間（區可以不填；# 開頭不算）','# 例： 施工=西屯區:測試路 @2027-01-05 18:00 （只寫日期＝那天結束；不寫＝一直警告）','水湳封路=西屯區:中科路,凱旋,敦化路,大鵬路,經貿,啟航路,僑大八街 @2027-01-01 04:00','崇德塞車=北屯區:崇德路 @2027-01-01 04:00','漢神洲際=:漢神洲際 @2027-01-01 04:00'].join('\n');
+// 舊版存過的預設三條補上期限
+function zoneMigrate(list){const old=['水湳封路=西屯區:中科路,凱旋,敦化路,大鵬路,經貿,啟航路,僑大八街','崇德塞車=北屯區:崇德路','漢神洲際=:漢神洲際'];
+  return String(list||'').split('\n').map(l=>old.includes(l.trim())?l+' @2027-01-01 04:00':l).join('\n')}
+// 「@年-月-日 時:分」（台灣時間）之後就不算；寫錯當作沒期限
+function zoneExpired(w,now){const m=/^\s*(\d{4})-(\d{1,2})-(\d{1,2})(?:\s+(\d{1,2})[:：](\d{1,2}))?/.exec(w);
+  return!!m&&now>=Date.UTC(+m[1],m[2]-1,+m[3],m[4]===undefined?24:+m[4],+(m[5]||0))-8*36e5}
+// 與 PandaJudge 3.0.68 同規則：第一行地址是取餐，其餘送餐；只提示不改判單
+function zoneWarn(list,shop,addrs,now=Date.now()){const pick=[],drop=[];
+  for(let raw of String(list||'').split('\n')){const at=raw.search(/[@＠]/);
+    if(at>=0){if(zoneExpired(raw.slice(at+1),now))continue;raw=raw.slice(0,at)}
+    const l=raw.replace(/：/g,':').replace(/，/g,',').replace(/＝/g,'=').trim(),eq=l.indexOf('='),co=l.indexOf(':');
     if(l[0]==='#'||eq<0||co<eq)continue;
     const name=l.slice(0,eq),area=l.slice(eq+1,co);
     for(const k of l.slice(co+1).split(',').map(x=>x.trim()).filter(Boolean)){
@@ -174,6 +182,7 @@ $('surgedef').onclick=()=>{ls('surge','');rows=surgeRows(SURGE);$('surge').value
 const sgRows=()=>$('sgon').checked?rows:[];
 $('sgon').checked=ls('sgoff')!=='1';
 $('sgon').onchange=()=>{ls('sgoff',$('sgon').checked?'':'1');summary()};
+if(!ls('zonesv')){if(ls('zones')!==null)ls('zones',zoneMigrate(ls('zones')));ls('zonesv','1')}
 $('zones').value=ls('zones')??ZONES;
 $('zones').oninput=()=>{ls('zones',$('zones').value);summary()};
 $('zonesdef').onclick=()=>{ls('zones',ZONES);$('zones').value=ZONES;summary()};
