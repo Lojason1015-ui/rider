@@ -18,7 +18,7 @@ textarea,input:not([type=checkbox]){display:block;width:100%;min-height:46px;fon
 .item{border-top:2px solid var(--line);padding:10px 0}.plate{background:var(--plate);color:#fff;border-radius:10px;padding:16px;margin:8px 0;box-shadow:inset 0 0 0 3px var(--plate),inset 0 0 0 5px #fff}
 .plate b{display:block;font-size:28px;line-height:1.25;font-weight:900}.plate .btn{background:#fff;color:#00593b;border-color:#fff}.verdict b{font-size:44px}.verdict p{font-size:19px;font-weight:700}.verdict .small{font-size:15px;font-weight:400}.plate .bad{background:#fff;color:#a3260f;font-weight:700;padding:6px 10px;border-radius:6px}
 details{border-top:2px solid var(--line);padding:8px 0}summary{min-height:44px;padding-top:8px;font-weight:700}.rec{border-top:1px solid var(--line);padding:10px 0;white-space:pre-line}
-</style></head><body data-v="0102a">
+</style></head><body data-v="0102b">
 <header><h1>騎士查門牌</h1></header>
 <section>
 <div id="ui-ocr" role="status" data-s="wait"><span id="ui-ocrt">辨識檔：檢查中…</span><button id="ui-ocrgo" class="ghost" hidden>重試</button><progress id="ui-ocrbar" max="1" hidden></progress></div>
@@ -34,8 +34,10 @@ function tick(){if(window.booted)return;var n=Math.round((Date.now()-t0)/1000);
   if(!/[?&]r=/.test(location.search))return again();
   show('bad','index.html 只下載到一半（主程式沒收到）。按重試；一直這樣就把這行回給我',true)}
 addEventListener('DOMContentLoaded',function(){setTimeout(tick,300)});setTimeout(tick,3000)})()</script><div class="row"><label class="btn">選接單截圖<input type="file" id="ui-shot" accept="image/*" hidden></label><button id="ui-paste" class="ghost">貼上截圖或文字</button><button id="ui-clear" class="ghost">清除</button></div>
-<p class="soft">截圖只在這台手機辨識，不上傳、不保存。第一次開頁會下載約 6 MB 辨識檔，之後由瀏覽器暫存。目前只用熊貓接單畫面測過。版本 1/1-2</p>
+<p class="soft">截圖只在這台手機辨識，不上傳、不保存。第一次開頁會下載約 6 MB 辨識檔，之後由瀏覽器暫存。目前只用熊貓接單畫面測過。版本 1/2-b</p>
 <p id="ui-msg" class="soft" role="status">請停車後再操作。</p><button id="ui-again" class="ghost" hidden>重試</button><progress id="ui-bar" max="1" hidden style="width:100%"></progress></section>
+<section id="ui-trip" style="padding-top:0"><div id="ui-tbox" class="plate verdict" hidden><b id="ui-tleft"></b><p id="ui-tuse"></p><p id="ui-trate"></p><p id="ui-trest"></p><p id="ui-tto"></p></div>
+<div class="row"><button id="ui-tgo" hidden></button><button id="ui-tdone" hidden>送達</button><button id="ui-tadd" class="ghost" hidden></button><button id="ui-tearly" class="ghost" hidden>早 1 分接的</button><button id="ui-tcancel" class="ghost" hidden>取消計時</button><button id="ui-tundo" class="ghost" hidden>復原送達</button><button id="ui-trestgo" class="ghost">開始休息</button></div></section>
 <section id="ui-sum" style="padding-top:0" aria-live="polite"></section>
 <section><details id="ui-edit" open><summary>讀到的內容（點欄位可改）</summary>
 <label>店名<input id="ui-shop"></label>
@@ -111,6 +113,13 @@ function order(t){t=t.normalize('NFKC');const i=t.search(/每單收入|夾單訂
     addresses:t.split('\n').map(s=>s.trim()).filter(s=>/\d/.test(s)&&!/^樓層|公里|分鐘|\$/.test(s)&&(/[路街道巷村]/.test(s)||/\b(Rd|Road|Blvd|St|Street|Lane)\b/i.test(s))&&(!parse(s).err||/[A-Za-z]{3}/.test(s)))}}
 function dist(a,b){return Math.hypot((a.lat-b.lat)*110.77,(a.lon-b.lon)*101.6)}
 const LAW={base:47.1,hour:256.25};
+// 倒數：T={trip:{at,min,to},done:[{at,end,min}],rest:[{a,b}]}，b 是 0 代表還在休息。只存時間、分鐘和路名
+function dayStart(now){return Math.floor((now+288e5)/864e5)*864e5-288e5}
+function tripView(T,now){const d0=dayStart(now),D=T.done.filter(r=>r.end>=d0&&r.end<=now),ok=D.filter(r=>r.end-r.at<=r.min*6e4).length,
+  rest=Math.floor(T.rest.reduce((n,r)=>n+Math.max(0,(r.b||now)-Math.max(r.a,d0)),0)/6e4),resting=T.rest.some(r=>!r.b),t=T.trip;
+  const v={resting,rate:D.length?'今日準時 '+ok+'/'+D.length+'（'+Math.round(ok*100/D.length)+'%）':'',rest:rest||resting?'今日休息 '+rest+' 分':'',left:'',use:'',late:false,to:''};
+  if(t){const used=(now-t.at)/6e4,left=t.min-used;v.late=left<0;v.left=left>=0?'剩 '+Math.ceil(left)+' 分':'超 '+Math.ceil(-left)+' 分';v.use='花 '+Math.floor(used)+' 分／共 '+t.min+' 分';v.to=t.to?'→ '+t.to:''}
+  return v}
 function due(min){return Math.max(LAW.base,Math.round(min*LAW.hour/60*100)/100)}
 // 以下與 PandaJudge 3.0.61 同一套算法
 const ZONES=['# 一行一個： 名稱=區:路名,路名 @到期時間（區可以不填；# 開頭不算）','# 例： 施工=西屯區:測試路 @2027-01-05 18:00 （只寫日期＝那天結束；不寫＝一直警告）','水湳封路=西屯區:中科路,凱旋,敦化路,大鵬路,經貿,啟航路,僑大八街 @2027-01-01 04:00','崇德塞車=北屯區:崇德路 @2027-01-01 04:00','漢神洲際=:漢神洲際 @2027-01-01 04:00'].join('\n');
@@ -236,7 +245,7 @@ async function route(){const L=last,me=seq;if(!L||!L.pts)return;L.road=null;L.to
   catch(e){if(me!==seq)return;car=true;try{g=await osrm(P)}catch(e2){if(me!==seq)return;L.note='路線服務沒有回應，請改按「Google 路線」。';L.busy=false;return summary()}warn='機車路線算不出來，以上是汽車路線。'}
   if(me!==seq)return;if(pos)L.toShop=g.shift();L.road=g.reduce((a,b)=>a+b,0);L.car=car;L.note=[warn,bad].filter(Boolean).join(' ');L.busy=false;
   summary()}
-function summary(){const S=$('sum');S.replaceChildren();if(!last)return;const L=last,inc=num('inc'),km=num('km'),mi=num('min'),multi=$('stk').checked||L.count>2,V=verdict(L,inc,km,mi);if(V)S.append(V.v);
+function summary(){tripDraw();const S=$('sum');S.replaceChildren();if(!last)return;const L=last,inc=num('inc'),km=num('km'),mi=num('min'),multi=$('stk').checked||L.count>2,V=verdict(L,inc,km,mi);if(V)S.append(V.v);
   const Z=zoneWarn($('zones').value,$('shop').value,$('q').value.split('\n').map(s=>s.trim()).filter(s=>s&&!/^樓層/.test(s)));if(Z)for(const t of Z.split('\n'))(V?V.v:S).append(el('p',t,'warn big'));
   if(!L.pts){if(L.count>1)S.append(el('p','有地址還沒確認，所以不算距離。','warn'))}
   else{
@@ -251,6 +260,23 @@ function summary(){const S=$('sum');S.replaceChildren();if(!last)return;const L=
     const chk=()=>{const a=parseFloat(act);if(!(a>0)){q.textContent='';return}const d=due(a);q.textContent=(inc<d-.05?'低於底線，少 '+(d-inc).toFixed(1)+' 元。':'沒有低於底線，多 '+Math.max(0,inc-d).toFixed(1)+' 元。')+a+' 分鐘的基本報酬至少 '+d.toFixed(1)+' 元。'};x.oninput=()=>{act=x.value;chk()};if(act)D.open=true;D.append(l,q,el('p','請把「收入」改成明細上的基本報酬再比，小費和獎金不算。','soft'));chk();S.append(D)}
   const b=el('button','存進暫存','ghost');b.onclick=()=>{const t=Date.now(),a=parseFloat(act);const x=[new Date(t).toLocaleString('zh-TW',{hour12:false}),hzOn().length?'雷點：'+hzOn().join('、'):'',inc&&surgeRead(inc,mi,sgRows(),t).line,$('shop').value.trim(),inc?'收入 '+inc+' 元':'',km?'App '+km+' 公里':'',mi?'App '+mi+' 分鐘':'',V&&V.tag?'判單：'+V.tag:'',L.road!=null&&!multi?'店家到客人 '+L.road.toFixed(1)+' 公里（'+(L.car?'汽車':'機車')+'）':'',L.toShop!=null?'你到店家 '+L.toShop.toFixed(1)+' 公里':'',a>0?'實際 '+a+' 分鐘，底線 '+due(a).toFixed(1)+' 元':'',...L.rows].filter(Boolean).join('\n');ls('recs',JSON.stringify([{t,x},...recs()]));list();b.textContent=recs().some(r=>r.t===t)?'已存':'無法暫存';b.disabled=true};
   const r=el('div',null,'row');r.append(b);S.append(r)}
+let T={trip:null,done:[],rest:[]},used='';try{const x=JSON.parse(ls('trip')||'null');if(x&&Array.isArray(x.done)&&Array.isArray(x.rest))T=x}catch(e){}
+const card=()=>['inc','km','min','q'].map(i=>$(i).value).join('|'),
+  toRoad=()=>{const a=$('q').value.split('\n').map(s=>s.trim()).filter(s=>s&&!/^樓層/.test(s)),p=a.length?parse(a[a.length-1]):null;return p&&!p.err?p.road:''};
+function tripSave(){const k=Date.now()-2*864e5;T.done=T.done.filter(r=>r.end>k);T.rest=T.rest.filter(r=>!r.b||r.b>k);ls('trip',JSON.stringify(T));tripDraw()}
+function tripDraw(){const v=tripView(T,Date.now()),on=!!T.trip,m=num('min'),fresh=m>0&&card()!==used,put=(i,t)=>{if($(i).textContent!==t)$(i).textContent=t;$(i).hidden=!t};
+  put('tleft',on?v.left:v.resting?'休息中':'');$('tleft').style.color=v.late?'#ffaa9d':'#8dffad';put('tuse',v.use);put('trate',v.rate);put('trest',v.rest);put('tto',v.to);
+  $('tbox').hidden=!(on||v.rate||v.rest);put('tgo',!on&&fresh?'接了，開始倒數 '+m+' 分':'');put('tadd',on&&fresh&&$('stk').checked?'夾單，加 '+m+' 分':'');
+  for(const i of['tdone','tearly','tcancel'])$(i).hidden=!on;$('tundo').hidden=on||!T.undo;$('trestgo').hidden=on;put('trestgo',on?'':v.resting?'上線':'開始休息')}
+const wake=()=>{const r=T.rest.find(r=>!r.b);if(r)r.b=Date.now()};
+$('tgo').onclick=()=>{const m=num('min');if(T.trip||!m)return;wake();T.trip={at:Date.now(),min:m,to:toRoad()};T.undo=null;used=card();tripSave()};
+$('tadd').onclick=()=>{if(!T.trip)return;T.trip.min+=num('min');T.trip.to=toRoad()||T.trip.to;used=card();tripSave()};
+$('tearly').onclick=()=>{if(T.trip){T.trip.at-=6e4;tripSave()}};
+$('tdone').onclick=()=>{const t=T.trip;if(!t)return;T.done.push({at:t.at,end:Date.now(),min:t.min});T.undo=t;T.trip=null;tripSave()};
+$('tundo').onclick=()=>{if(T.trip||!T.undo)return;T.done.pop();T.trip=T.undo;T.undo=null;tripSave()};
+$('tcancel').onclick=()=>{T.trip=null;used='';tripSave()};
+$('trestgo').onclick=()=>{if(T.trip)return;if(T.rest.some(r=>!r.b))wake();else T.rest.push({a:Date.now(),b:0});tripSave()};
+setInterval(tripDraw,5000);document.addEventListener('visibilitychange',tripDraw);tripDraw();
 function fill(o){const n=v=>{const x=parseFloat(v);return x>0?String(x):''};$('q').value=o.addresses.join('\n');$('inc').value=n(o.income);$('km').value=n(o.km);$('min').value=n(o.minutes);$('stk').checked=o.stacked;act=''}
 const autoHz=t=>setHz(hazards(t));
 async function run(){const me=++seq,raw=$('q').value;if(/公里|每單收入|夾單/.test(raw)){const o=order(raw);autoHz(raw);if(!o.addresses.length){fill(o);last={count:0,pts:null,rows:[]};$('msg').textContent='文字裡找不到地址，先用卡片公里判（未確認）。';$('edit').open=true;return summary()}fill(o)}
@@ -342,7 +368,7 @@ async function shot(file){const me=++seq;last=null;act='';for(const i of['q','sh
     const note=miss.length?'沒讀到：'+miss.map(m=>m[1]).join('、')+'。點紅框欄位補上。':'讀完了（'+sec+' 秒），請核對金額和門牌號碼。';
     if(o.addresses.length)await run();else summary();$('msg').textContent=note}
   catch(e){if(me===seq){onp=null;$('bar').hidden=true;fail('這張讀不了：'+(e&&e.message||'不明原因')+'。可重試、重選或手動輸入。',()=>shot(file));$('edit').open=true}}}
-$('clear').onclick=()=>{$('again').hidden=true;seq++;onp=null;$('bar').hidden=true;for(const i of['q','shop','inc','km','min']){$(i).value='';$(i).classList.remove('miss')}$('stk').checked=false;setHz([]);act='';last=null;$('sum').replaceChildren();$('out').replaceChildren();$('msg').textContent='請停車後再操作。';$('edit').open=true};
+$('clear').onclick=()=>{$('again').hidden=true;seq++;onp=null;$('bar').hidden=true;for(const i of['q','shop','inc','km','min']){$(i).value='';$(i).classList.remove('miss')}$('stk').checked=false;setHz([]);act='';last=null;$('sum').replaceChildren();$('out').replaceChildren();tripDraw();$('msg').textContent='請停車後再操作。';$('edit').open=true};
 $('copy').onclick=async()=>{try{await navigator.clipboard.writeText(recs().map(r=>r.x).join('\n\n'));$('copy').textContent='已複製'}catch(e){$('copy').textContent='請長按文字複製'}};$('wipe').onclick=()=>{ls('recs','[]');list()};list();
 function fromHash(){if(!location.hash.startsWith('#t='))return;let t='';try{t=decodeURIComponent(location.hash.slice(3).replace(/\+/g,' '))}catch(e){}history.replaceState(null,'',location.pathname);if(t){$('clear').onclick();$('q').value=t;run()}}
 // ?amt=&km=&min=&from=&to=&stk=1（# 開頭也收，# 後面的內容不會送到網站伺服器）
