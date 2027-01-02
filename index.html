@@ -18,7 +18,7 @@ textarea,input:not([type=checkbox]){display:block;width:100%;min-height:46px;fon
 .item{border-top:2px solid var(--line);padding:10px 0}.plate{background:var(--plate);color:#fff;border-radius:10px;padding:16px;margin:8px 0;box-shadow:inset 0 0 0 3px var(--plate),inset 0 0 0 5px #fff}
 .plate b{display:block;font-size:28px;line-height:1.25;font-weight:900}.plate .btn{background:#fff;color:#00593b;border-color:#fff}.verdict b{font-size:44px}.verdict p{font-size:19px;font-weight:700}.verdict .small{font-size:15px;font-weight:400}.plate .bad{background:#fff;color:#a3260f;font-weight:700;padding:6px 10px;border-radius:6px}
 details{border-top:2px solid var(--line);padding:8px 0}summary{min-height:44px;padding-top:8px;font-weight:700}.rec{border-top:1px solid var(--line);padding:10px 0;white-space:pre-line}
-</style></head><body data-v="0101b">
+</style></head><body data-v="0102a">
 <header><h1>騎士查門牌</h1></header>
 <section>
 <div id="ui-ocr" role="status" data-s="wait"><span id="ui-ocrt">辨識檔：檢查中…</span><button id="ui-ocrgo" class="ghost" hidden>重試</button><progress id="ui-ocrbar" max="1" hidden></progress></div>
@@ -138,10 +138,16 @@ const HZ=['上樓','現金','聯絡','警衛登記','商場取餐','醫院學校
 function stairsExempt(text){const t=String(text||'').replace(/([\u4e00-\u9fff])[ \t]+(?=[\u4e00-\u9fff])/g,'$1');
   if(/上樓|上楼|爬樓|送到樓上|(送|拿)(上|到) ?([2-9]|[1-9]\d) ?樓(?!層)/.test(t.replace(/(不用|不要|不必|免|勿)(上樓|上楼|爬樓|送到樓上|(送|拿)(上|到) ?\d{1,2} ?樓)/g,'')))return false;
   return/放(在|置|到|至)?[^，,。\s]{0,4}?管理室|管理室(代收|簽收|收)|外送桌|(不用|不要|請勿|勿|免|不必)[^，,。\s]{0,3}?(打電話|來電|電聯|上樓|上楼)/.test(t)}
-function hazards(text){const t=String(text||'').replace(/聯絡客服/g,' ').replace(/(不要|請勿|勿|不用|免|不必|不需|無需|非)[^，,。\s]{0,3}?(打電話|來電|電聯|電話聯絡|聯絡|聯繫|找錢|找零|現金|上樓)/g,' ').replace(/(^|[^特區分個差])別[^，,。\s]{0,3}?(打電話|來電|電聯|電話聯絡|聯絡|聯繫|找錢|找零|現金|上樓)/g,'$1 ');
-  const floor=[...t.matchAll(/樓層\s*[:：]?\s*(\d{1,2})|(^|[^0-9之-])(\d{1,2})\s*樓(?!層)/g)].some(m=>+(m[1]||m[3])>=2);
-  const P=[/上樓|上楼|爬樓|送到樓上|幾樓/,/現金|现金|貨到付款|貨到付現|收現|找錢|找零/,/打電話|來電|電聯|聯絡|聯繫/,/警衛|登記|換證/,/商場|美食街|百貨|購物中心/,/醫院|(大學|高中|國中|國小|學校|校區)(?![南北東西一二三四五六七八九十]{0,2}[路街道])/];
-  return HZ.filter((k,i)=>(i!==0||!stairsExempt(text))&&(P[i].test(t)||(i===0&&floor)))}
+const liftRe=/(^|[^沒無没无])有(電梯|电梯)|搭電梯|坐電梯|乘電梯|電梯大樓|電梯上樓/;
+function climbs(t){if(/[沒無没无]有?(電梯|电梯)|(電梯|电梯)(故障|壞|坏|維修|停用|停電)|爬樓|爬楼|走樓梯|走楼梯/.test(t))return true;
+  return /上樓|上楼|送到樓上|(送|拿)(上|到) ?([2-9]|[1-9]\d) ?樓(?!層)/.test(t)&&!liftRe.test(t)}
+const floors=t=>[...new Set([...t.matchAll(/樓層\s*[:：]?\s*(\d{1,2})|(^|[^0-9之-])(\d{1,2})\s*樓(?!層)/g)].map(m=>m[1]||m[3]).filter(f=>+f>=2))];
+const noNeg=text=>String(text||'').replace(/(不要|請勿|勿|不用|免|不必|不需|無需|非)[^，,。\s]{0,3}?(上樓|爬樓|走樓梯)/g,' ').replace(/(^|[^特區分個差])別[^，,。\s]{0,3}?(上樓|爬樓|走樓梯)/g,'$1 ');
+function stairNote(text){const t=noNeg(text);if(!t.trim())return'';if(hazards(text).includes('上樓'))return'🔔 要爬樓 +5 分';
+  if(liftRe.test(t))return'🔔 有電梯 不加時間';const f=floors(t);return f.length&&!stairsExempt(text)?'🔔 '+f.join('、')+'樓 看備註：爬樓或電梯':''}
+function hazards(text){const t=String(text||'').replace(/聯絡客服/g,' ').replace(/(不要|請勿|勿|不用|免|不必|不需|無需|非)[^，,。\s]{0,3}?(打電話|來電|電聯|電話聯絡|聯絡|聯繫|找錢|找零|現金|上樓|爬樓|走樓梯)/g,' ').replace(/(^|[^特區分個差])別[^，,。\s]{0,3}?(打電話|來電|電聯|電話聯絡|聯絡|聯繫|找錢|找零|現金|上樓|爬樓|走樓梯)/g,'$1 ');
+  const P=[null,/現金|现金|貨到付款|貨到付現|收現|找錢|找零/,/打電話|來電|電聯|聯絡|聯繫/,/警衛|登記|換證/,/商場|美食街|百貨|購物中心/,/醫院|(大學|高中|國中|國小|學校|校區)(?![南北東西一二三四五六七八九十]{0,2}[路街道])/];
+  return HZ.filter((k,i)=>(i!==0||!stairsExempt(text))&&(i===0?climbs(t):P[i].test(t)))}
 const SURGE=`2026-12-30 00:00-23:59 1.0
 2026-12-31 16:00-16:59 1.1
 2026-12-31 17:00-19:59 1.25
@@ -207,6 +213,7 @@ function verdict(L,inc,km,mi){const v=el('div',null,'plate verdict'),add=(t,c)=>
     const head=el('b',tag==='肥單'?'接｜肥單':tag==='普通'?'慎接｜普通':'棄單');if(!L.pts)head.textContent+='（未確認）';head.style.color=tag==='肥單'?'#8dffad':tag==='普通'?'#ffd54a':'#ffaa9d';v.append(head);
     add('$'+Math.round(sg.judge)+'・'+total.toFixed(1)+' 公里・卡片 '+(mi||'?')+' 分');
     if(hz.length)add('雷點 '+hz.join('、')+'，共加 '+5*hz.length+' 分');
+    const bell=$('hz0').checked?'🔔 要爬樓 +5 分':stairNote($('q').value);if(bell)add(bell,'big');
     add('判單 '+(Math.round(g.min*10)/10)+' 分　每分鐘賺 $'+(g.rate/60).toFixed(2),'big');
     const need=m=>m*g.min/60-sg.judge;
     if(tag==='肥單')add('超過肥單 $'+Math.floor(-need(th().big)+1e-9));else if(tag==='普通')add('離肥單差 $'+Math.ceil(need(th().big)-1e-9));else add('差 $'+Math.max(Math.ceil(need(th().mid)-1e-9),1)+' 才接','bad');
